@@ -19,7 +19,7 @@ export interface MenuPlan { cat: string; meals: Meal[]; total: number; left: Rec
 export interface WeekOpt { cat: string; great: boolean; useStock: boolean; stock: Record<string, number>; cap: number; lv: number; event: EvEvent | null }
 export interface GrowInput { cur: number; target: number; type: number; nature: number; remain?: number | '' }
 export interface GrowResult { candies: number; shards: number; steps: { lv: number; candies: number; shards: number }[]; over: { from: number; to: number; candies: number } | null }
-export interface PlanOpt { budget: number; status: string[]; defLv: number }
+export interface PlanOpt { budget: number; status: string[]; defLv: number; maxSteps?: number }
 export interface PlanStep { name: string; memo: string; from: number; to: number; shards: number; candies: number; gain: number }
 
 export function createExtras(E: Engine) {
@@ -247,7 +247,7 @@ export function createExtras(E: Engine) {
     let budget = Number(opt.budget) || 0;
     const steps: PlanStep[] = [];
     let guard = 0;
-    while (guard++ < 200) {
+    while (guard++ < (opt.maxSteps ?? 200)) {
       let best: { c: Cand; to: number; s: GrowResult; gain: number; eff: number } | null = null;
       for (const c of cands) {
         const to = PLAN_STOPS.find(s => s > c.lv);

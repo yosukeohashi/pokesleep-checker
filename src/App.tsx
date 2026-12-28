@@ -1,5 +1,6 @@
-import { useEffect, type ComponentType, type ReactElement } from 'react';
+import { useEffect, useState, type ComponentType, type ReactElement } from 'react';
 import { useStore, go, update } from './lib/store.ts';
+import Home from './pages/Home.tsx';
 import Checker from './pages/Checker.tsx';
 import Dex, { Field } from './pages/Dex.tsx';
 import Team from './pages/Team.tsx';
@@ -12,6 +13,8 @@ import UpdateBar from './components/UpdateBar.tsx';
 
 // ナビのアイコン（オリジナルの線画）
 const I: Record<string, ReactElement> = {
+  home: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
+  more: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
   checker: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
   dex: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 11h6M9 15h4" /></>,
   team: <><circle cx="9" cy="9" r="3" /><circle cx="17" cy="10" r="2.4" /><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6M15 15.2c2.6-.4 4.8 1 5.4 3.8" /></>,
@@ -23,9 +26,12 @@ const I: Record<string, ReactElement> = {
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>
 };
 export const PAGES: [string, string, ComponentType][] = [
-  ['checker', '個体値', Checker], ['dex', '図鑑', Dex], ['team', 'チーム', Team], ['cook', '料理', Cook], ['grow', '育成', Grow],
+  ['home', 'ホーム', Home], ['checker', '個体値', Checker], ['dex', '図鑑', Dex], ['team', 'チーム', Team], ['cook', '料理', Cook], ['grow', '育成', Grow],
   ['box', '手持ち', Box], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
 ];
+
+// スマホの下のタブに出すページ（残りは「その他」）
+const TABBAR = ['home', 'checker', 'box', 'team'];
 
 function useTheme() {
   const theme = useStore(s => s.settings.theme);
@@ -50,12 +56,15 @@ export default function App() {
   const version = useStore(s => s.version);
   const theme = useTheme();
   const cur = PAGES.find(p => p[0] === page) || PAGES[0];
+  const [sheet, setSheet] = useState(false);
+  const inTab = TABBAR.includes(page);
+  const goSheet = (k: string) => { setSheet(false); go(k); };
   const Page = cur[2];
   const nextTheme = ({ auto: 'dark', dark: 'light', light: 'auto' } as const)[theme];
   return (
     <div className={`app ${dash ? 'dash-open' : ''}`}>
       <header className="topbar">
-        <div className="brand" onClick={() => go('checker')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('checker'); }}>
+        <div className="brand" onClick={() => go('home')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('home'); }}>
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
           <span><b>ポケスリ個体値チェッカー</b><small>{cur[1]}</small></span>
         </div>
@@ -73,6 +82,27 @@ export default function App() {
       <main className={`main page-${page}`} key={version}>
         <Page />
       </main>
+      <nav className="tabbar" aria-label="ページ（スマホ）">
+        {TABBAR.map(k => { const p = PAGES.find(x => x[0] === k)!; return (
+          <button type="button" key={k} className={k === page ? 'on' : ''} aria-current={k === page ? 'page' : undefined} onClick={() => goSheet(k)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{p[1]}</span>
+          </button>
+        ); })}
+        <button type="button" className={!inTab ? 'on' : ''} aria-expanded={sheet} onClick={() => setSheet(!sheet)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{I.more}</svg><span>{inTab ? 'その他' : cur[1]}</span>
+        </button>
+      </nav>
+      {sheet && (
+        <div className="sheet-bg" onClick={() => setSheet(false)}>
+          <div className="sheet" role="menu" onClick={e => e.stopPropagation()}>
+            {PAGES.filter(p => !TABBAR.includes(p[0])).map(([k, label]) => (
+              <button type="button" role="menuitem" key={k} className={k === page ? 'on' : ''} onClick={() => goSheet(k)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {dash && <Dashboard id={dash} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       <UpdateBar />

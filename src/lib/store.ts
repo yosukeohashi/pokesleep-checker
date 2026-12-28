@@ -49,7 +49,7 @@ export function defaultChecker(): CheckerState {
 }
 
 const initial: AppState = {
-  page: 'checker',
+  page: 'home',
   ck: defaultChecker(),
   judged: null,          // { result, sig }
   dash: null,            // ダッシュボードで開いている個体のID
