@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { syncNew, mergeAdded } from '../src/lib/sync.js';
+import { syncNew, mergeAdded } from '../src/lib/sync.ts';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const read = f => JSON.parse(fs.readFileSync(path.join(dir, '../src/data', f), 'utf8'));

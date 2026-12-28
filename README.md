@@ -2,13 +2,27 @@
 
 GAS版（コード.gs＋Index.html）を、React＋Vite のサイトに作り直したものです。機能はGAS版と同じで、計算結果も一致します（`npm test` で確認）。
 
+- 土台：Vite 8（Rolldown）＋ React 19 ＋ React Compiler（再描画のむだを自動で減らす）
+- 言語：TypeScript（strict）。型のまちがいはビルド前に止まる
+- テスト：Vitest
+- PWA：ホーム画面に追加するとアプリのように開き、電波がなくても判定できる
+
+## iPhoneでアプリのように使う
+
+1. Safariで https://yosukeohashi.github.io/pokesleep-checker/ を開く
+2. 共有ボタン（□↑）→「ホーム画面に追加」
+3. ホーム画面の「ポケスリ判定」から開く
+
+一度開くと、電波がなくても判定・図鑑・料理・育成が使えます（AIのスクショ読み取り、新ポケモンの確認、端末どうしの同期はネットが必要）。新しい版が出ると「新しいバージョンがあります」と出るので、「更新する」を押してください。
+
 ## 使い方（パソコン）
 
 ```bash
 npm install      # 最初の1回だけ
 npm run dev      # 開発用サーバー（http://localhost:5173）
 npm run build    # dist/ に公開用のファイルを作る
-npm test         # 計算エンジンの確認（GAS版と同じ点数になるか）
+npm test         # 計算エンジンの確認（GAS版と同じ点数になるか・Vitest）
+npm run typecheck # 型の確認（build のときも自動で行う）
 ```
 
 ## 公開（GitHub Pages）
@@ -54,17 +68,21 @@ npm test         # 計算エンジンの確認（GAS版と同じ点数になる�
 
 ```
 src/
-  lib/engine.js       計算エンジン（重み付け・期待値・理想個体・上位％・判定）
-  lib/extras.js       図鑑・チーム・料理・育成などの計算
-  lib/judge.worker.js 判定の重い計算を別スレッドで実行
-  lib/store.js        アプリの状態と保存
-  lib/storage.js      ブラウザへの保存・CSV
-  lib/sync.js         Neroli's Lab からの取り込み
-  lib/ai.js           スクショ読み取り
+  lib/types.ts        データ・計算・保存の型
+  lib/engine.ts       計算エンジン（重み付け・期待値・理想個体・上位％・判定）
+  lib/extras.ts       図鑑・チーム・料理・育成などの計算
+  lib/judge.worker.ts 判定の重い計算を別スレッドで実行
+  lib/store.ts        アプリの状態と保存
+  lib/storage.ts      ブラウザへの保存・CSV
+  lib/sync.ts         Neroli's Lab からの取り込み
+  lib/cloud.ts        端末どうしの同期
+  lib/ai.ts           スクショ読み取り
   components/         画面の部品・グラフ・アイコン
   pages/              各タブの画面
   data/               master.json（gas/コード.gs から生成）など
-scripts/              データ生成・取り込み・テスト
+scripts/              データ生成・取り込み
+tests/                Vitest のテスト
+icons-src/            アプリのアイコンの元（SVG）
 gas/コード.gs          データの元（GAS版と同じファイル）
 ```
 

@@ -1,0 +1,171 @@
+// アプリ全体の状態（小さなストア）。保存が必要なものはブラウザに書き込む
+import { useSyncExternalStore } from 'react';
+import { M } from './master.ts';
+import { loadLocal, saveLocal, makeRecord, importCsv as parseImport } from './storage.ts';
+import type { Ctx, EvEvent, Options, RecordDraft, SavedRecord, Specialty } from './types.ts';
+import type { JudgeResult } from './engine.ts';
+import type { AddedEntry } from './sync.ts';
+import type { Goal } from './extras.ts';
+
+export interface CheckerState {
+  poke: string; evoFinal: string; type: Specialty | ''; plan: 'auto' | Specialty; cap: number; style: string; medal: number;
+  evos: number; seeds: number; energy: string; skillAssume: string; opts: Options;
+  nature: string; subs: (string | null)[]; activeSlot: number | null; sel: number[]; target: string;
+  curLv: string; nick: string; saveTags: string[]; tagInput: string;
+}
+export interface TeamMemberState { name: string; lv: number | ''; rec: string }
+export interface TeamState { members: TeamMemberState[]; field: number; berries: string[]; mode: string; upd?: number }
+export interface CookState { type: string; pot: number; camp: boolean; lv: number; stock: Record<string, number>; useTeam: boolean; onlyOk: boolean }
+export interface GrowState { name: string; cur: number; target: number; type: number; nature: number; remain: number | ''; candies: number | '' }
+export interface BoxState { status: string; q: string; sort: string; cmp: string[]; cmpLv: number }
+export interface PlanState { budget: number; status: string[]; defLv: number }
+export interface AutoState { goal: Goal; recipe: string; status: string[]; defLv: number }
+export interface Settings {
+  theme: 'auto' | 'light' | 'dark';
+  event: EvEvent & { on: boolean; name: string };
+  week: { cat: string; great: boolean; stock: boolean };
+  ai: { provider: 'gemini' | 'claude'; key: string; model: string };
+  cloud: { url: string; key: string };
+}
+export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
+export interface AppState {
+  page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; version: number;
+  records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>;
+  cloudState: { last: string; error: string };
+}
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState'];
+
+export function defaultChecker(): CheckerState {
+  const opts: Options = {};
+  M.options.forEach(o => { opts[o.key] = o.default; });
+  return {
+    poke: '', evoFinal: '', type: '', plan: 'auto', cap: M.defaultCap, style: M.defaultPlayStyle, medal: 0,
+    evos: 0, seeds: 0, energy: M.defaultEnergyMode, skillAssume: M.defaultSkillAssume, opts,
+    nature: '', subs: [null, null, null, null, null], activeSlot: null, sel: [0, 0, 0], target: '',
+    curLv: '', nick: '', saveTags: [], tagInput: ''
+  };
+}
+
+const initial: AppState = {
+  page: 'checker',
+  ck: defaultChecker(),
+  judged: null,          // { result, sig }
+  dash: null,            // ダッシュボードで開いている個体のID
+  toast: null,
+  version: 0,            // マスターデータを更新したら増やす
+  records: [],
+  team: { members: [], field: 0, berries: [], mode: 'solo' },
+  cook: { type: '', pot: 15, camp: false, lv: 1, stock: {}, useTeam: false, onlyOk: false },
+  grow: { name: '', cur: 1, target: 30, type: 1, nature: 0, remain: '', candies: '' },
+  box: { status: '', q: '', sort: 'total', cmp: [], cmpLv: 0 },
+  plan: { budget: 100000, status: ['育成中', '候補'], defLv: 30 },
+  auto: { goal: 'all', recipe: '', status: ['育成中', '完成', '控え', '候補'], defLv: 50 },
+  settings: {
+    theme: 'auto',
+    event: { on: false, name: '', ingPlus: 0, skillMult: 1, berryMult: 1, cookMult: 1 },
+    week: { cat: 'auto', great: true, stock: false },
+    ai: { provider: 'gemini', key: '', model: '' },
+    cloud: { url: '', key: '' }
+  },
+  synced: { added: [], lastSync: '' },
+  tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
+  cloudState: { last: '', error: '' }
+};
+
+let state: AppState = initial;
+PERSIST.forEach(k => {
+  const v = loadLocal(k);
+  if (v !== null && v !== undefined) state = Object.assign({}, state, { [k]: Array.isArray(v) ? v : Object.assign({}, initial[k], v) });
+});
+// 足りない項目をうめる
+state.settings = Object.assign({}, initial.settings, state.settings, {
+  event: Object.assign({}, initial.settings.event, state.settings.event),
+  week: Object.assign({}, initial.settings.week, state.settings.week),
+  ai: Object.assign({}, initial.settings.ai, state.settings.ai),
+  cloud: Object.assign({}, initial.settings.cloud, state.settings.cloud)
+});
+while (state.team.members.length < 5) state.team.members = state.team.members.concat([{ name: '', lv: 50, rec: '' }]);
+// 起動時のページ（#/dex など）
+const HASH: Record<string, string> = { settings: 'config' };
+const fromHash = (): string | undefined => { const h = (location.hash.match(/^#\/?([\w-]+)/) || [])[1]; return h === 'config' ? 'settings' : h; };
+{ const h0 = typeof location !== 'undefined' ? fromHash() : undefined; if (h0) state.page = h0; }
+
+type Patch = Partial<AppState>;
+const listeners = new Set<() => void>();
+export function getState(): AppState { return state; }
+export function setState(patch: Patch | ((s: AppState) => Patch | null | undefined)) {
+  const next = typeof patch === 'function' ? patch(state) : patch;
+  if (!next) return;
+  const prev = state;
+  state = Object.assign({}, state, next);
+  PERSIST.forEach(k => { if (k in next && prev[k] !== state[k]) saveLocal(k, state[k]); });
+  listeners.forEach(l => l());
+}
+type Sliceable = 'ck' | 'team' | 'cook' | 'grow' | 'box' | 'plan' | 'auto' | 'settings' | 'synced' | 'cloudState';
+export function update<K extends Sliceable>(key: K, patch: Partial<AppState[K]> | ((cur: AppState[K]) => Partial<AppState[K]>)) {
+  // チームは同期のために変えた時刻を残す
+  setState(s => ({ [key]: Object.assign({}, s[key], typeof patch === 'function' ? patch(s[key]) : patch, key === 'team' ? { upd: Date.now() } : {}) }) as Patch);
+}
+export function subscribe(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }
+export function useStore<T>(sel: (s: AppState) => T): T {
+  return useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => sel(state));
+}
+
+// ---------- 操作 ----------
+let toastT: ReturnType<typeof setTimeout> | undefined;
+export function toast(msg: string) {
+  setState({ toast: msg });
+  clearTimeout(toastT);
+  toastT = setTimeout(() => setState({ toast: null }), 2400);
+}
+export function go(page: string) {
+  setState({ page, dash: null });
+  const h = '#' + (HASH[page] || page);
+  try { if (location.hash !== h) history.replaceState(null, '', h); } catch (e) { /* 使えない環境では無視 */ }
+  window.scrollTo({ top: 0 });
+}
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { const p = fromHash(); if (p && p !== state.page) setState({ page: p }); });
+
+export const setCk = (patch: Partial<CheckerState>) => update('ck', patch);
+
+export function saveRecord(last: RecordDraft, tags: string[]) {
+  const rec = makeRecord(last, tags);
+  setState(s => ({ records: [rec].concat(s.records) }));
+  return rec;
+}
+export function updateRecord(id: string, patch: Partial<SavedRecord>) {
+  setState(s => ({ records: s.records.map(r => r.id === id ? Object.assign({}, r, patch, { upd: Date.now() }) : r) }));
+}
+export function deleteRecord(id: string) {
+  setState(s => ({ records: s.records.filter(r => r.id !== id), tombs: Object.assign({}, s.tombs, { [id]: Date.now() }), box: Object.assign({}, s.box, { cmp: s.box.cmp.filter(x => x !== id) }) }));
+}
+export function deleteRecords(ids: string[]) {
+  const set = new Set(ids);
+  const now = Date.now(), t: Record<string, number> = {};
+  ids.forEach(id => { t[id] = now; });
+  setState(s => ({ records: s.records.filter(r => !set.has(r.id)), tombs: Object.assign({}, s.tombs, t) }));
+}
+export function importRecords(text: string) {
+  const { add, skipped } = parseImport(text, state.records);
+  const now = Date.now();
+  setState(s => ({ records: [...add.map(r => ({ ...r, upd: now })), ...s.records] }));
+  return { imported: add.length, skipped };
+}
+export function addToTeam(name: string, recId: string) {
+  const T = state.team;
+  let i = T.members.findIndex(m => !m.name);
+  if (i < 0) i = 4;
+  const rec = recId ? state.records.find(r => r.id === recId) : null;
+  const members = T.members.slice();
+  members[i] = { name, lv: rec && Number(rec.curLv) ? Number(rec.curLv) : 50, rec: recId || '' };
+  update('team', { members });
+  toast(`チームの${i + 1}枠目に${name}を入れました`);
+  go('team');
+}
+export function openGrow(name: string, lv: number) {
+  const cur = Math.max(1, Number(lv) || 1);
+  update('grow', g => ({ name: name || '', cur, target: g.target <= cur ? Math.min(70, Math.max(cur + 1, 30)) : g.target, type: M.extra.expTypeAuto[name] || 1 }));
+  go('grow');
+}
