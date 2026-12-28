@@ -1,0 +1,79 @@
+import { useEffect } from 'react';
+import { useStore, go, update } from './lib/store.js';
+import Checker from './pages/Checker.jsx';
+import Dex, { Field } from './pages/Dex.jsx';
+import Team from './pages/Team.jsx';
+import Cook, { Grow } from './pages/Cook.jsx';
+import Box from './pages/Box.jsx';
+import Dict from './pages/Dict.jsx';
+import Settings from './pages/Settings.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+
+// ナビのアイコン（オリジナルの線画）
+const I = {
+  checker: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
+  dex: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 11h6M9 15h4" /></>,
+  team: <><circle cx="9" cy="9" r="3" /><circle cx="17" cy="10" r="2.4" /><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6M15 15.2c2.6-.4 4.8 1 5.4 3.8" /></>,
+  cook: <><path d="M4 11h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z" /><path d="M2 11h20M9 7c0-1.5 1-1.5 1-3M14 7c0-1.5 1-1.5 1-3" /></>,
+  grow: <><path d="M3 20h18" /><path d="M5 16l5-5 3 3 6-7" /><path d="M15 7h4v4" /></>,
+  box: <><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" /></>,
+  field: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
+  dict: <><path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z" /><path d="M4 20a2 2 0 0 0 2 1h13v-3M9 8h6" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>
+};
+export const PAGES = [
+  ['checker', '個体値', Checker], ['dex', '図鑑', Dex], ['team', 'チーム', Team], ['cook', '料理', Cook], ['grow', '育成', Grow],
+  ['box', '手持ち', Box], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
+];
+
+function useTheme() {
+  const theme = useStore(s => s.settings.theme);
+  useEffect(() => {
+    const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const apply = () => {
+      const dark = theme === 'dark' || (theme === 'auto' && mq && mq.matches);
+      document.documentElement.classList.toggle('dark', !!dark);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', dark ? '#12151f' : '#f4f6fb');
+    };
+    apply();
+    if (mq && mq.addEventListener) { mq.addEventListener('change', apply); return () => mq.removeEventListener('change', apply); }
+  }, [theme]);
+  return theme;
+}
+
+export default function App() {
+  const page = useStore(s => s.page);
+  const dash = useStore(s => s.dash);
+  const toastMsg = useStore(s => s.toast);
+  const version = useStore(s => s.version);
+  const theme = useTheme();
+  const cur = PAGES.find(p => p[0] === page) || PAGES[0];
+  const Page = cur[2];
+  const nextTheme = { auto: 'dark', dark: 'light', light: 'auto' }[theme];
+  return (
+    <div className={`app ${dash ? 'dash-open' : ''}`}>
+      <header className="topbar">
+        <div className="brand" onClick={() => go('checker')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('checker'); }}>
+          <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
+          <span><b>ポケスリ個体値チェッカー</b><small>{cur[1]}</small></span>
+        </div>
+        <button type="button" className="icon-btn" onClick={() => update('settings', { theme: nextTheme })} aria-label={`配色：${{ auto: '自動', dark: 'ダーク', light: 'ライト' }[theme]}（押すと切りかえ）`} title="配色を切りかえ">
+          {theme === 'dark' ? '🌙' : theme === 'light' ? '☀️' : '🌓'}
+        </button>
+      </header>
+      <nav className="nav" aria-label="ページ">
+        {PAGES.map(([k, label]) => (
+          <button type="button" key={k} className={k === page ? 'on' : ''} aria-current={k === page ? 'page' : undefined} onClick={() => go(k)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{label}</span>
+          </button>
+        ))}
+      </nav>
+      <main className={`main page-${page}`} key={version}>
+        <Page />
+      </main>
+      {dash && <Dashboard id={dash} />}
+      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+    </div>
+  );
+}

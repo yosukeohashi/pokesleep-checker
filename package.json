@@ -1,0 +1,23 @@
+{
+  "name": "pokesleep-checker",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "ポケモンスリープ個体値チェッカー（React＋Vite版）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "data": "node scripts/build-master.mjs",
+    "sync": "node scripts/sync-neroli.mjs",
+    "test": "node scripts/test-engine.mjs"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.0.0"
+  }
+}
