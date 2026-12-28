@@ -412,6 +412,11 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .src { font-size: 12.5px; padding-left: 1.2em; }
 
 /* ---------- アイコン ---------- */
+.official { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 800; color: var(--brand); text-decoration: none; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 9px; padding: 5px 10px; white-space: nowrap; }
+.official:hover { background: var(--brand-soft); }
+.official.sm { font-size: 11px; padding: 1px 8px; border-radius: 7px; vertical-align: 1px; }
+.icon-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; margin: 8px 0 2px; }
+.icon-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .avatar { flex: 0 0 auto; display: block; }
 .berry-ic { vertical-align: -3px; flex: 0 0 auto; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--surface-3); vertical-align: 0; }

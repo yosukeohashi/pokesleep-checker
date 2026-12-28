@@ -6,7 +6,7 @@ import { useStore, setCk, setState, getState, toast, defaultChecker, go } from '
 import { runJudge } from '../lib/judgeClient.js';
 import { readScreenshot, shrinkImage } from '../lib/ai.js';
 import { Card, Seg, Field, Switch, Btn, Note } from '../components/ui.jsx';
-import { PokeAvatar } from '../components/icons.jsx';
+import { PokeAvatar, OfficialLink } from '../components/icons.jsx';
 import Result from './Result.jsx';
 import LevelSim from './LevelSim.jsx';
 import SavedList from './SavedList.jsx';
@@ -202,7 +202,7 @@ function PokemonCard({ ck, pk, inputPk }) {
       <Seg value={ck.plan} onChange={v => setCk({ plan: v })} options={[['auto', '得意どおり'], ['berry', 'きのみ型'], ['ingredient', '食材型'], ['skill', 'スキル型']]} />
       {pk && (
         <div className="info-box">
-          メインスキル：<b>{pk.skill}</b>{pk.ev && `（最大Lv${pk.ev.sk.max}）`}<br />
+          メインスキル：<b>{pk.skill}</b>{pk.ev && `（最大Lv${pk.ev.sk.max}）`}　<OfficialLink name={(inputPk || pk).name} small /><br />
           分類：{cat.label}｜スキル確率系 {fmtCat(cat.rate)}／スキルレベル系 {fmtCat(cat.level)}<br />
           {pk.ev && <>基礎値：<br />
             {inputPk && inputPk.name !== pk.name && inputPk.ev && <>{stat(inputPk, inputPk.name + '（今の姿）')}<br /></>}

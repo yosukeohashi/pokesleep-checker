@@ -62,7 +62,7 @@ function convert(p, jp, M) {
   [p.ingredient0, p.ingredient30, p.ingredient60].forEach(l => (l || []).forEach(o => { const n = ingName(o); if (!first.includes(n)) first.push(n); }));
   return {
     prov: '自動追加したデータです（名前・スキル名は自動で変換しています）',
-    name: jp, type: SPEC[p.specialty] || 'berry', ings: first, skill: skillJp, cat: skillCategory(skillJp),
+    name: jp, dex: Number(p.pokedexNumber) || 0, type: SPEC[p.specialty] || 'berry', ings: first, skill: skillJp, cat: skillCategory(skillJp),
     ev: {
       freq: Number(p.frequency), ing: Number(p.ingredientPercentage), skill: Number(p.skillPercentage),
       carry: Number(p.carrySize), evos: Number(p.previousEvolutions) || 0,

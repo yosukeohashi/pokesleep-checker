@@ -5,7 +5,7 @@ import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from
 import { useStore, setState, addToTeam, openGrow } from '../lib/store.js';
 import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip } from '../components/ui.jsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.jsx';
-import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot } from '../components/icons.jsx';
+import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.jsx';
 import { scoreOf } from './SavedList.jsx';
 import { loadRecordToChecker } from './Checker.jsx';
 
@@ -66,6 +66,7 @@ export default function Dashboard({ id }) {
             <PokeAvatar p={p} size={64} />
             <div className="ds-name"><b>{rec.pokemon}</b>{rec.memo && <span>{rec.memo}</span>}
               <div className="chip-row"><Badge tone={p.type}>{TYPE_SHORT[p.type]}得意</Badge>{rec.status && <Badge tone="gray">{rec.status}</Badge>}{rec.verdict && <Badge tone="dark">{rec.verdict}</Badge>}</div>
+              <OfficialLink name={rec.pokemon} small />
             </div>
             <div className="ds-rank" style={{ color: RANK_COLOR[rec.rank] }}>{rec.rank}</div>
           </div>

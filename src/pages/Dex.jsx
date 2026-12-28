@@ -4,7 +4,7 @@ import { M, XT, ING_ORDER, toKatakana, allBerries } from '../lib/master.js';
 import { TYPE_SHORT, fmtTime, nf, nf1 } from '../lib/engine.js';
 import { setCk, go, addToTeam, openGrow, toast } from '../lib/store.js';
 import { Card, Seg, Check, Note, Empty, Badge, Meter, Chip, TYPE_COLOR } from '../components/ui.jsx';
-import { PokeAvatar, BerryIcon, ingIcon } from '../components/icons.jsx';
+import { PokeAvatar, BerryIcon, ingIcon, OfficialLink, IconLegend } from '../components/icons.jsx';
 import { pokemonPatch } from './Checker.jsx';
 
 export function PokeButtons({ name, grow = true }) {
@@ -13,6 +13,7 @@ export function PokeButtons({ name, grow = true }) {
       <button type="button" className="btn sm primary" onClick={() => { setCk(pokemonPatch(name)); go('checker'); }}>個体値を判定</button>
       <button type="button" className="btn sm soft" onClick={() => addToTeam(name, '')}>チームに入れる</button>
       {grow && <button type="button" className="btn sm soft" onClick={() => openGrow(name, 1)}>育成計算</button>}
+      <OfficialLink name={name} />
     </div>
   );
 }
@@ -53,6 +54,7 @@ export default function Dex() {
           </div>
           <Seg value={type} onChange={setType} size="sm" options={[['', 'すべて'], ['berry', 'きのみ'], ['ingredient', '食材'], ['skill', 'スキル'], ['all', 'オール']]} />
           <Seg value={sort} onChange={setSort} size="sm" options={[['all', '総合順'], ['berry', 'きのみ順'], ['ingredient', '食材順'], ['skill', 'スキル順'], ['freq', 'おてつだい時間順']]} />
+          <IconLegend />
           <Note>{rows.length}匹｜Lv{level}・補正なし・サブスキルなし・最終進化まで進化済み・ソロでの1日の{unit}。個体の差を除いた「種族としての強さ」の目安です。</Note>
           {!rows.length ? <Empty>該当するポケモンがいません</Empty> : (
             <div className="list grid">

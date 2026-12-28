@@ -2,6 +2,7 @@
 import base from '../data/master.json';
 import builtAdded from '../data/added.json';
 import knownEn from '../data/known-en.json';
+import dexNumbers from '../data/dex.json';
 import { createEngine } from './engine.js';
 import { createExtras } from './extras.js';
 import { mergeAdded } from './sync.js';
@@ -35,3 +36,10 @@ export function judgePokemon(name, evoFinal) {
   if (finals && finals.length) { const f = E.pokeByName(finals[0]); if (f) return f; }
   return p;
 }
+
+// 全国図鑑の番号（公式のポケモンずかんへのリンク用）
+export function dexNo(name) {
+  const p = name ? E.pokeByName(name) : null;
+  return (p && p.dex) || dexNumbers[name] || 0;
+}
+export const officialZukanUrl = n => `https://zukan.pokemon.co.jp/detail/${String(n).padStart(4, '0')}`;

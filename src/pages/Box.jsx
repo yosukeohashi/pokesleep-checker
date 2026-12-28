@@ -5,7 +5,7 @@ import { RANK_COLOR, fmtTop, fmtTime, nf, nf1 } from '../lib/engine.js';
 import { useStore, update, updateRecord, deleteRecords, setState, addToTeam, openGrow, importRecords, toast } from '../lib/store.js';
 import { recordsToCsv, storageAvailable } from '../lib/storage.js';
 import { Card, Seg, Check, Note, Empty, Badge, NumInput, Btn, SecTitle, copyText } from '../components/ui.jsx';
-import { PokeAvatar } from '../components/icons.jsx';
+import { PokeAvatar, OfficialLink } from '../components/icons.jsx';
 import { scoreOf } from './SavedList.jsx';
 import { loadRecordToChecker } from './Checker.jsx';
 
@@ -71,6 +71,7 @@ export default function Box() {
                     <Btn small kind="soft" onClick={() => addToTeam(r.pokemon, r.id)}>チームに入れる</Btn>
                     <Btn small kind="soft" onClick={() => openGrow(r.pokemon, Number(r.curLv) || 1)}>育成計算</Btn>
                     <Btn small kind="soft" onClick={() => loadRecordToChecker(r)}>チェッカーで開く</Btn>
+                    <OfficialLink name={r.pokemon} />
                   </div>
                 </div>
               );
