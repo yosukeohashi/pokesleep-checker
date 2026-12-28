@@ -276,3 +276,57 @@ export function BarList({ rows, max, color }: { rows: BarRow[]; max?: number; co
   );
 }
 
+
+// 厳選の記録：保存した順の総合点（点）と、それまでのベスト（線）
+export interface HistPoint { n: number; v: number; rank: string; label: string; id: string }
+export function HistoryChart({ pts, onPick }: { pts: HistPoint[]; onPick?: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(340);
+  const [hv, setHv] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(300, Math.min(1000, Math.round(el.clientWidth || 340))));
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro) ro.observe(el); else window.addEventListener('resize', measure);
+    return () => { if (ro) ro.disconnect(); else window.removeEventListener('resize', measure); };
+  }, []);
+  const n = pts.length;
+  const H = 190, x0 = 30, x1 = W - 10, yT = 10, yB = H - 24;
+  const lo = Math.min(0, ...pts.map(p => p.v)), hi = Math.max(100, ...pts.map(p => p.v));
+  const X = (i: number) => n <= 1 ? (x0 + x1) / 2 : x0 + (i - 1) / (n - 1) * (x1 - x0);
+  const Y = (v: number) => yB - (v - lo) / (hi - lo) * (yB - yT);
+  let best = -Infinity;
+  const bestPts = pts.map(p => { best = Math.max(best, p.v); return [X(p.n), Y(best)] as const; });
+  const step = bestPts.map(([x, y], i) => (i === 0 ? `M${f(x)} ${f(y)}` : `H${f(x)} V${f(y)}`)).join(' ');
+  const lines = M.ranks.filter(r => r.min > lo && r.min < hi && ['S', 'A', 'B', 'SS'].includes(r.rank));
+  const onMove = (e: RPointerEvent<SVGRectElement>) => {
+    const svg = e.currentTarget.ownerSVGElement;
+    if (!svg || !n) return;
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width * W;
+    setHv(Math.max(1, Math.min(n, Math.round(n <= 1 ? 1 : (px - x0) / (x1 - x0) * (n - 1) + 1))));
+  };
+  const d = hv ? pts[hv - 1] : null;
+  return (
+    <div className="growth" ref={box}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`保存した${n}匹の総合点の記録`}>
+        {lines.map(r => <g key={r.rank}><line x1={x0} x2={x1} y1={f(Y(r.min))} y2={f(Y(r.min))} stroke={RANK_COLOR[r.rank]} strokeDasharray="3 4" opacity=".55" /><text x={x0 - 4} y={f(Y(r.min) + 3)} textAnchor="end" fontSize="9" fontWeight="800" fill={RANK_COLOR[r.rank]}>{r.rank}</text></g>)}
+        <line x1={x0} x2={x1} y1={yB} y2={yB} className="stroke-axis" />
+        <text x={x0} y={yB + 14} fontSize="9" className="fill-muted">1匹目</text>
+        <text x={x1} y={yB + 14} textAnchor="end" fontSize="9" className="fill-muted">{n}匹目</text>
+        <path d={step} fill="none" stroke="var(--brand)" strokeWidth="2" />
+        {hv && <line x1={f(X(hv))} x2={f(X(hv))} y1={yT} y2={yB} className="stroke-text" strokeWidth="1" />}
+        {pts.map(p => <circle key={p.id} cx={f(X(p.n))} cy={f(Y(p.v))} r={hv === p.n ? 6 : 4.5} fill={RANK_COLOR[p.rank] || '#9aa5b1'} stroke="var(--surface)" strokeWidth="2" />)}
+        <rect x={x0 - 6} y={yT} width={x1 - x0 + 12} height={yB - yT} fill="transparent" style={{ cursor: onPick ? 'pointer' : undefined }}
+          onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHv(null)} onClick={() => { if (d && onPick) onPick(d.id); }} />
+      </svg>
+      {d && hv && (
+        <div className="tip" style={{ left: `${Math.min(80, Math.max(0, X(hv) / W * 100 - 12))}%` }}>
+          <b>{hv}匹目</b> {d.label}<br />総合 <b style={{ color: RANK_COLOR[d.rank] }}>{d.v}点 {d.rank}</b>
+        </div>
+      )}
+    </div>
+  );
+}

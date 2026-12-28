@@ -27,15 +27,16 @@ export interface Settings {
   ai: { provider: 'gemini' | 'claude'; key: string; model: string };
   cloud: { url: string; key: string };
 }
+export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
 export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[];
   cloudState: { last: string; error: string };
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -70,6 +71,7 @@ const initial: AppState = {
     cloud: { url: '', key: '' }
   },
   synced: { added: [], lastSync: '' },
+  goals: [],             // 目標（ポケモンと目指すランク）
   tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
   cloudState: { last: '', error: '' }
 };
