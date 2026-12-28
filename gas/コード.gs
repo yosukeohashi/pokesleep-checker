@@ -1149,7 +1149,7 @@ function getMaster() {
       { key: 'middle', label: '中級者',   adopt: 15, compromise: 35 },
       { key: 'hard',   label: 'ガチ勢',   adopt: 5,  compromise: 15 }
     ],
-    defaultPlayStyle: 'middle',
+    defaultPlayStyle: 'hard',
 
     // 保存時に付けられるタグ（自由入力も可）
     tags: ['本命', '育成中', '保留', 'アメ候補', 'サブ用'],
