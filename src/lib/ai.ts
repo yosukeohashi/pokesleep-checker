@@ -6,7 +6,7 @@ export interface AiSettings { provider: AiProvider; key: string; model: string }
 export interface ShotResult { pokemon?: string | null; level?: number | null; nature?: string | null; subskills?: (string | null)[] | null; ingredients?: (string | null)[] | null; skillLevel?: number | null; provider: string }
 
 export const AI_PROVIDERS: Record<AiProvider, { label: string; model: string }> = {
-  gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-2.5-flash' },
+  gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-3.8-flash' },
   claude: { label: 'Claude（Claude Console）', model: 'claude-sonnet-5' }
 };
 
