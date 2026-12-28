@@ -411,6 +411,8 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .w-hi { color: #d0384b; font-weight: 800; } .w-lo { color: var(--faint); }
 .src { font-size: 12.5px; padding-left: 1.2em; }
 
+.steps-list { font-size: 13px; padding-left: 1.4em; margin: 8px 0; }
+.steps-list li { margin: 4px 0; }
 /* ---------- アイコン ---------- */
 .official { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 800; color: var(--brand); text-decoration: none; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 9px; padding: 5px 10px; white-space: nowrap; }
 .official:hover { background: var(--brand-soft); }

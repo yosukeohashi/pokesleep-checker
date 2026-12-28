@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { M } from './master.js';
 import { loadLocal, saveLocal, makeRecord, importCsv as parseImport } from './storage.js';
 
-const PERSIST = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto'];
+const PERSIST = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState'];
 
 export function defaultChecker() {
   const opts = {};
@@ -34,9 +34,12 @@ const initial = {
     theme: 'auto',
     event: { on: false, name: '', ingPlus: 0, skillMult: 1, berryMult: 1, cookMult: 1 },
     week: { cat: 'auto', great: true, stock: false },
-    ai: { provider: 'gemini', key: '', model: '' }
+    ai: { provider: 'gemini', key: '', model: '' },
+    cloud: { url: '', key: '' }
   },
-  synced: { added: [], lastSync: '' }
+  synced: { added: [], lastSync: '' },
+  tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
+  cloudState: { last: '', error: '' }
 };
 
 let state = initial;
@@ -48,7 +51,8 @@ PERSIST.forEach(k => {
 state.settings = Object.assign({}, initial.settings, state.settings, {
   event: Object.assign({}, initial.settings.event, state.settings.event),
   week: Object.assign({}, initial.settings.week, state.settings.week),
-  ai: Object.assign({}, initial.settings.ai, state.settings.ai)
+  ai: Object.assign({}, initial.settings.ai, state.settings.ai),
+  cloud: Object.assign({}, initial.settings.cloud, state.settings.cloud)
 });
 while (state.team.members.length < 5) state.team.members = state.team.members.concat([{ name: '', lv: 50, rec: '' }]);
 // 起動時のページ（#/dex など）
@@ -67,8 +71,10 @@ export function setState(patch) {
   listeners.forEach(l => l());
 }
 export function update(key, patch) {
-  setState(s => ({ [key]: Object.assign({}, s[key], typeof patch === 'function' ? patch(s[key]) : patch) }));
+  // チームは同期のために変えた時刻を残す
+  setState(s => ({ [key]: Object.assign({}, s[key], typeof patch === 'function' ? patch(s[key]) : patch, key === 'team' ? { upd: Date.now() } : {}) }));
 }
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function useStore(sel) {
   return useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => sel(state));
 }
@@ -96,18 +102,21 @@ export function saveRecord(last, tags) {
   return rec;
 }
 export function updateRecord(id, patch) {
-  setState(s => ({ records: s.records.map(r => r.id === id ? Object.assign({}, r, patch) : r) }));
+  setState(s => ({ records: s.records.map(r => r.id === id ? Object.assign({}, r, patch, { upd: Date.now() }) : r) }));
 }
 export function deleteRecord(id) {
-  setState(s => ({ records: s.records.filter(r => r.id !== id), box: Object.assign({}, s.box, { cmp: s.box.cmp.filter(x => x !== id) }) }));
+  setState(s => ({ records: s.records.filter(r => r.id !== id), tombs: Object.assign({}, s.tombs, { [id]: Date.now() }), box: Object.assign({}, s.box, { cmp: s.box.cmp.filter(x => x !== id) }) }));
 }
 export function deleteRecords(ids) {
   const set = new Set(ids);
-  setState(s => ({ records: s.records.filter(r => !set.has(r.id)) }));
+  const now = Date.now(), t = {};
+  ids.forEach(id => { t[id] = now; });
+  setState(s => ({ records: s.records.filter(r => !set.has(r.id)), tombs: Object.assign({}, s.tombs, t) }));
 }
 export function importRecords(text) {
   const { add, skipped } = parseImport(text, state.records);
-  setState(s => ({ records: add.concat(s.records) }));
+  const now = Date.now();
+  setState(s => ({ records: add.map(r => Object.assign(r, { upd: now })).concat(s.records) }));
   return { imported: add.length, skipped };
 }
 export function addToTeam(name, recId) {

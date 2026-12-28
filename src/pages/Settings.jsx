@@ -1,12 +1,14 @@
 // 設定（表示・イベント補正・データ更新・AI）
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { M, KNOWN_EN, BUILT_ADDED } from '../lib/master.js';
-import { useStore, update, setState, toast } from '../lib/store.js';
+import { useStore, update, setState, getState, toast } from '../lib/store.js';
 import { syncNew, mergeAdded } from '../lib/sync.js';
 import { resetJudgeWorker } from '../lib/judgeClient.js';
 import { AI_PROVIDERS } from '../lib/ai.js';
 import { storageAvailable } from '../lib/storage.js';
-import { Card, Seg, Switch, Note, NumInput, Btn, Field } from '../components/ui.jsx';
+import { syncNow } from '../lib/cloud.js';
+import syncGs from '../../gas-sync/同期.gs?raw';
+import { Card, Seg, Switch, Note, NumInput, Btn, Field, copyText } from '../components/ui.jsx';
 
 export default function Settings() {
   const settings = useStore(s => s.settings);
@@ -40,6 +42,7 @@ export default function Settings() {
         <Seg value={settings.theme} onChange={v => update('settings', { theme: v })} options={[['auto', '端末の設定に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']]} />
         {!storageAvailable() && <Note tone="warn">この画面ではブラウザに保存できないため、設定や保存した個体は閉じると消えます。</Note>}
       </Card>
+      <CloudCard />
       <Card title="イベント補正" sub="チーム・1週間の予測・料理に反映">
         <Switch label="イベント補正を使う" checked={E.on} onChange={v => setEv({ on: v })} />
         <Field label="イベント名（メモ）"><input type="text" value={E.name} onChange={e => setEv({ name: e.target.value })} /></Field>
@@ -77,5 +80,55 @@ export default function Settings() {
         <Note>ポケモンスリープ個体値チェッカー 2.0（React＋Vite版）。期待値の計算式と基礎データは Neroli's Lab（旧Sleep API、Apache License 2.0）にもとづきます。ポケモンの絵は使わず、オリジナルのアイコンで表示しています。</Note>
       </Card>
     </div>
+  );
+}
+
+function CloudCard() {
+  const cloud = useStore(s => s.settings.cloud);
+  const cs = useStore(s => s.cloudState);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [howto, setHowto] = useState(!cloud.url);
+  const ta = useRef(null);
+  const set = patch => update('settings', { cloud: Object.assign({}, cloud, patch) });
+  const run = async () => {
+    setBusy(true); setMsg('');
+    const r = await syncNow(true);
+    setBusy(false);
+    setMsg(r.ok ? `同期しました（保存した個体 ${getState().records.length}匹）` : r.error);
+  };
+  return (
+    <Card title="端末どうしの同期" sub="Mac・iPhone など">
+      <Note>自分の Google スプレッドシートを置き場にして、保存した個体とチーム編成を端末どうしでそろえます。開いたとき・画面にもどったとき・個体を保存や変更したときに自動で同期します。</Note>
+      <Field label="同期用のURL（ウェブアプリのURL）">
+        <input type="url" inputMode="url" value={cloud.url} placeholder="https://script.google.com/macros/s/…/exec" autoComplete="off" spellCheck="false" onChange={e => set({ url: e.target.value.trim() })} />
+      </Field>
+      <Field label="同期キー">
+        <div className="row tight">
+          <input type={showKey ? 'text' : 'password'} value={cloud.key} autoComplete="off" spellCheck="false" onChange={e => set({ key: e.target.value.trim() })} />
+          <Btn small kind="ghost" onClick={() => setShowKey(!showKey)}>{showKey ? '隠す' : '表示'}</Btn>
+        </div>
+      </Field>
+      <div className="btn-line">
+        <Btn small kind="primary" disabled={busy || !cloud.url || !cloud.key} onClick={run}>{busy ? '同期中…' : '今すぐ同期'}</Btn>
+        {cloud.url && <Btn small kind="ghost" onClick={() => { set({ url: '', key: '' }); setMsg('この端末の同期をやめました（スプレッドシートのデータは残ります）'); }}>同期をやめる</Btn>}
+      </div>
+      {msg && <div className="callout">{msg}</div>}
+      <Note>{cs.error ? <span className="bad">前回の同期：失敗（{cs.error}）</span> : cs.last ? `前回の同期：${new Date(cs.last).toLocaleString('ja-JP')}` : 'まだ同期していません'}</Note>
+      <details className="stock" open={howto} onToggle={e => setHowto(e.currentTarget.open)}>
+        <summary>はじめて使うときの準備（1回だけ・パソコンで）</summary>
+        <ol className="steps-list">
+          <li>Google ドライブで新しいスプレッドシートを作り、「拡張機能」→「Apps Script」を開く</li>
+          <li>下のコードをコピーして貼り付け、保存する</li>
+          <li>関数「setup」を選んで「実行」→ 許可する → 実行ログの「同期キー」を控える</li>
+          <li>「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」、実行するユーザー「自分」、アクセスできるユーザー「全員」→ 表示されたURLを控える</li>
+          <li>Mac と iPhone の両方で、この画面に URL と同期キーを入れる</li>
+        </ol>
+        <textarea ref={ta} readOnly rows={5} className="mono" value={syncGs} aria-label="同期用のコード" />
+        <Btn small kind="soft" onClick={async () => toast(await copyText(syncGs, ta.current) ? 'コピーしました' : 'コピーできませんでした')}>コードをコピー</Btn>
+        <Note>「全員」にしても、同期キーを知らない人はデータを読み書きできません。同期キーは人に教えないでください。</Note>
+      </details>
+    </Card>
   );
 }

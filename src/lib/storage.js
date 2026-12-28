@@ -58,7 +58,7 @@ function newId() {
 export function makeRecord(last, tags) {
   const now = new Date();
   return Object.assign({}, last, {
-    id: newId(), date: stamp(now), ts: now.getTime(), tags: normalizeTags(tags),
+    id: newId(), date: stamp(now), ts: now.getTime(), upd: now.getTime(), tags: normalizeTags(tags),
     subs: (last.subs || []).concat(['', '', '', '', '']).slice(0, 5), status: '候補'
   });
 }
