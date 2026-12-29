@@ -806,6 +806,14 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .st-h { display: flex; align-items: center; gap: 6px; }
 .st-h select { flex: 1; min-width: 0; }
 .st-body > select { width: 100%; }
+.sim-ctrl { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; margin-bottom: 10px; }
+.sim-subs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sim-subs .lbl { font-size: 12px; font-weight: 800; color: var(--muted); width: 100%; }
+.sim-sub { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.sim-sub small { color: var(--muted); font-weight: 700; }
+.sim-tbl td small { color: var(--muted); font-weight: 600; display: block; font-size: 10.5px; }
+.edit-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
+.edit-btn { border: 0; background: transparent; cursor: pointer; font-size: 14px; padding: 2px 4px; }
 .cmp-tbl td.win { color: var(--good); font-weight: 800; }
 
 @media (prefers-reduced-motion: reduce) {

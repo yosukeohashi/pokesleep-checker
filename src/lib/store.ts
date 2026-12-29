@@ -12,6 +12,7 @@ export interface CheckerState {
   evos: number; seeds: number; energy: string; skillAssume: string; opts: Options;
   nature: string; subs: (string | null)[]; activeSlot: number | null; sel: number[]; target: string;
   curLv: string; nick: string; saveTags: string[]; tagInput: string;
+  editId?: string; // 修正中の保存した個体のID（なければ新しく保存）
 }
 export interface TeamMemberState { name: string; lv: number | ''; rec: string }
 export interface TeamState { members: TeamMemberState[]; field: number; berries: string[]; mode: string; upd?: number }
@@ -157,6 +158,15 @@ export const setCk = (patch: Partial<CheckerState>) => update('ck', patch);
 export function saveRecord(last: RecordDraft, tags: string[]) {
   const rec = makeRecord(last, tags);
   setState(s => ({ records: [rec].concat(s.records) }));
+  return rec;
+}
+/** 保存した個体を、判定し直した結果で置きかえる（ID・保存した日・状態・タグはそのまま） */
+export function replaceRecord(id: string, last: RecordDraft, tags?: string[]) {
+  const old = state.records.find(r => r.id === id);
+  if (!old) return saveRecord(last, tags || []);
+  const fresh = makeRecord(last, tags && tags.length ? tags : old.tags || []);
+  const rec: SavedRecord = { ...fresh, id: old.id, ts: old.ts, status: old.status, memo: fresh.memo || old.memo, curLv: fresh.curLv === '' || fresh.curLv === undefined ? old.curLv : fresh.curLv, upd: Date.now() };
+  setState(s => ({ records: s.records.map(r => r.id === id ? rec : r) }));
   return rec;
 }
 export function updateRecord(id: string, patch: Partial<SavedRecord>) {

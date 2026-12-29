@@ -1,17 +1,18 @@
 // 個体ダッシュボード：保存した個体を図やグラフでくわしく表示する
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { M, E, XT } from '../lib/master.ts';
-import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
-import { useStore, setState, addToTeam, openGrow, toast } from '../lib/store.ts';
-import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText } from '../components/ui.tsx';
+import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1, type JudgeResult } from '../lib/engine.ts';
+import { useStore, setState, addToTeam, openGrow, toast, replaceRecord } from '../lib/store.ts';
+import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg } from '../components/ui.tsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
-import { loadRecordToChecker } from './Checker.tsx';
+import { loadRecordToChecker, recordToCk, buildCtx } from './Checker.tsx';
+import { runJudge } from '../lib/judgeClient.ts';
 import { shareUrl } from '../lib/insights.ts';
 import Explain from '../components/Explain.tsx';
 import type { GrowthRow } from '../components/charts.tsx';
-import type { EvResult, SavedRecord, StatKey } from '../lib/types.ts';
+import type { EvalType, EvResult, SavedRecord, StatKey } from '../lib/types.ts';
 
 type Axis = [string, (x: EvResult) => number];
 type FmtRow = [string, (x: EvResult) => string];
@@ -127,6 +128,8 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
           {ings.length > 0 && <><SecTitle>1日に集まる食材</SecTitle><BarList color="var(--ing)" rows={ings.map(k => ({ label: <>{ingIcon(k)} {k}</>, v: e.ingBreak[k], text: nf1(e.ingBreak[k]) + '個' }))} /></>}
         </Card>
 
+        {!shared && <ItemSim rec={rec} lv={lv} />}
+
         <Card title="レベルごとの1日の期待値" wide>
           <div className="legend"><span><i style={{ background: 'var(--berry)' }} />きのみ</span><span><i style={{ background: 'var(--ing)' }} />食材</span><span><i style={{ background: 'var(--skill)' }} />スキル（評価値）</span><span><i className="dash-i" />基準個体の合計</span></div>
           <GrowthChart rows={growth} cur={lv} />
@@ -159,6 +162,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
             <Btn kind={shared ? 'soft' : 'primary'} onClick={() => { setState({ shared: null }); loadRecordToChecker(rec); }}>チェッカーに読みこむ</Btn>
             {!shared && <Btn kind="soft" onClick={() => { setState({ dash: null }); addToTeam(rec.pokemon, rec.id); }}>チームに入れる</Btn>}
             {!shared && <Btn kind="soft" onClick={() => { setState({ dash: null }); openGrow(rec.pokemon, Number(rec.curLv) || 1); }}>育成計算</Btn>}
+            {!shared && <Btn kind="soft" onClick={() => loadRecordToChecker(rec, true)}>修正する</Btn>}
             {!shared && <Btn kind="soft" onClick={share}>リンクで見せる</Btn>}
           </div>
         </Card>
@@ -192,3 +196,90 @@ function CompareMine({ rec }: { rec: SavedRecord }) {
   );
 }
 const sc = (r: SavedRecord) => Number(r.total === '' ? r.main : r.total) || 0;
+
+// アイテムを使ったら：ミント・サブスキルのたね・メインスキルのたね・進化で、期待値と評価がどう変わるか
+function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
+  const p = E.pokeByName(rec.pokemon);
+  const b0 = XT.recBase(rec, lv);
+  const subs0 = ([...(rec.subs || []), '', '', '', '', ''] as string[]).slice(0, 5);
+  const [nature, setNature] = useState(rec.nature);
+  const [subs, setSubs] = useState<string[]>(subs0);
+  const [seeds, setSeeds] = useState(0);
+  const [evos, setEvos] = useState(0);
+  const [res, setRes] = useState<{ a: JudgeResult; b: JudgeResult } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); }, [rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseSeeds = Number(rec.seeds) || 0, baseEvos = b0 ? b0.evos : Number(rec.evos) || 0;
+  const maxEvos = p && p.ev ? Math.max(0, p.ev.evos - baseEvos) : 0;
+  const mod: SavedRecord = { ...rec, nature, subs, seeds: baseSeeds + seeds, evos: baseEvos + evos };
+  const changed = nature !== rec.nature || subs.join() !== subs0.join() || seeds > 0 || evos > 0;
+  // 評価（総合点・ランク）は判定し直して比べる（少し待ってから計算）
+  useEffect(() => {
+    if (!changed) { setRes(null); return; }
+    let alive = true;
+    setBusy(true);
+    const t = setTimeout(async () => {
+      const c0 = recordToCk(rec), c1 = recordToCk(mod);
+      if (!c0 || !c1) { setBusy(false); return; }
+      try {
+        const [a, b] = await Promise.all([runJudge(buildCtx(c0)), runJudge(buildCtx(c1))]);
+        if (alive) setRes({ a, b });
+      } finally { if (alive) setBusy(false); }
+    }, 350);
+    return () => { alive = false; clearTimeout(t); };
+  }, [rec.id, nature, subs.join(), seeds, evos]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!p || !p.ev || !b0) return null;
+  const t: EvalType = rec.type || 'all';
+  const e0 = XT.recEv(rec, lv)!, e1 = XT.recEv(mod, lv)!;
+  const row = (k: string, a: number, b: number, fmt = nf) => { const d = b - a; return <tr key={k}><th>{k}</th><td>{fmt(a)}</td><td><b>{fmt(b)}</b></td><td className={d > 0.05 ? 'good-t' : d < -0.05 ? 'bad-t' : 'muted'}>{Math.abs(d) < 0.05 ? '±0' : (d > 0 ? '+' : '') + fmt(d)}{a > 0 && Math.abs(d) >= 0.05 ? <small> ({d > 0 ? '+' : ''}{nf1(d / a * 100)}%)</small> : null}</td></tr>; };
+  const reset = () => { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); };
+  const save = () => { if (!res) return; replaceRecord(rec.id, res.b.record); toast('アイテムを使った内容で上書きしました'); reset(); };
+  return (
+    <Card title="アイテムを使ったら" sub={`Lv${lv}で比べる`} wide>
+      <div className="sim-ctrl">
+        <Field label="ミント（性格）"><select value={nature} onChange={e => setNature(e.target.value)} aria-label="性格">{M.natures.map(n => <option key={n.name} value={n.name}>{n.name}{n.name === rec.nature ? '（今）' : ''}{n.up ? `　↑${STAT_SHORT[n.up as StatKey]}↓${STAT_SHORT[n.down as StatKey]}` : ''}</option>)}</select></Field>
+        <Field label={`メインスキルのたね（スキルLv${e0.skillLv}→${e1.skillLv}）`}><Seg value={seeds} options={[0, 1, 2, 3].map(n => [n, n ? `+${n}個` : 'なし'] as const)} onChange={setSeeds} /></Field>
+        {maxEvos > 0 && <Field label={`進化（あと${maxEvos}回できる）`}><Seg value={evos} options={Array.from({ length: maxEvos + 1 }, (_, n) => [n, n ? `+${n}回` : 'しない'] as const)} onChange={setEvos} /></Field>}
+        <div className="sim-subs">
+          <span className="lbl">サブスキルのたね</span>
+          {subs0.map((s0, i) => {
+            const up = s0 && M.subSeedUpgrade[s0];
+            if (!s0) return null;
+            return (
+              <label key={i} className="sim-sub">
+                <small>Lv{M.levels[i].lv}</small>
+                <select value={subs[i]} onChange={e => setSubs(ss => ss.map((x, k) => k === i ? e.target.value : x))} aria-label={`Lv${M.levels[i].lv}のサブスキル`}>
+                  <option value={s0}>{s0}（今）</option>
+                  {up && <option value={up}>{up}（たねで変える）</option>}
+                </select>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      {changed ? <>
+        <div className="tbl-wrap"><table className="tbl sim-tbl">
+          <thead><tr><th /><th>今</th><th>使ったら</th><th>変化</th></tr></thead>
+          <tbody>
+            {res ? <>
+              {row('総合点', res.a.total, res.b.total, nf1)}
+              <tr><th>ランク</th><td>{res.a.rankObj.rank}</td><td><b style={{ color: RANK_COLOR[res.b.rankObj.rank] }}>{res.b.rankObj.rank}</b></td><td>{res.a.rankObj.rank === res.b.rankObj.rank ? 'そのまま' : res.b.total > res.a.total ? <span className="good-t">↑ 上がる</span> : <span className="bad-t">↓ 下がる</span>}</td></tr>
+              <tr><th>上位</th><td>{fmtTop(res.a.topPct)}</td><td><b>{fmtTop(res.b.topPct)}</b></td><td /></tr>
+            </> : <tr><td colSpan={4} className="muted">{busy ? '評価を計算中…' : ''}</td></tr>}
+            {row(`1日の期待値（${({ berry: 'きのみ型', ingredient: '食材型', skill: 'スキル型', all: 'オール' } as Record<string, string>)[t]}）`, e0.metric[t], e1.metric[t])}
+            {row('きのみのエナジー', e0.berryE, e1.berryE)}
+            {row('食材の数', e0.ingCount, e1.ingCount, nf1)}
+            {row('スキルの回数', e0.procs, e1.procs, nf1)}
+            {row('スキル評価値', e0.skillRP, e1.skillRP)}
+            {row('最大所持数', e0.carry, e1.carry, nf1)}
+          </tbody>
+        </table></div>
+        <div className="btn-row">
+          <Btn small kind="primary" disabled={!res || busy} onClick={save}>この内容で上書き保存</Btn>
+          <Btn small kind="ghost" onClick={reset}>もとにもどす</Btn>
+        </div>
+        <p className="cap">期待値はLv{lv}（上のスライダー）で、総合点・ランクは判定と同じ基準で計算しています。上書き保存は、実際にアイテムを使ったあとに押してください。</p>
+      </> : <p className="muted">ミント・たね・進化を選ぶと、今の個体とくらべてどれだけ変わるかが出ます。</p>}
+    </Card>
+  );
+}

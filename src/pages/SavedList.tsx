@@ -5,6 +5,7 @@ import { useStore, setState, updateRecord, deleteRecord, toast } from '../lib/st
 import { normalizeTags } from '../lib/storage.ts';
 import { Card, Seg, Empty } from '../components/ui.tsx';
 import type { Pokemon, SavedRecord } from '../lib/types.ts';
+import { loadRecordToChecker } from './Checker.tsx';
 
 export const scoreOf = (r: Pick<SavedRecord, 'total' | 'main'>) => Number(r.total === '' || r.total === undefined ? r.main : r.total) || 0;
 export const verdictCls = (v: string) => v === '採用推奨' ? 'adopt' : (v === '妥協' ? 'compromise' : 'reselect');
@@ -62,7 +63,7 @@ export default function SavedList({ pk }: { pk: Pokemon | null }) {
               <button type="button" className="open-btn" aria-label={`${r.pokemon}のダッシュボードを開く`} onClick={() => setState({ dash: r.id })}>›</button>
               {delAsk === r.id
                 ? <div className="del-ask"><button type="button" className="btn sm danger" onClick={() => { deleteRecord(r.id); setDelAsk(null); }}>削除</button><button type="button" className="btn sm ghost" onClick={() => setDelAsk(null)}>やめる</button></div>
-                : <button type="button" className="del" title="削除" aria-label="削除" onClick={() => setDelAsk(r.id)}>✕</button>}
+                : <><button type="button" className="edit-btn" title="修正" aria-label={`${r.pokemon}を修正`} onClick={() => loadRecordToChecker(r, true)}>✏️</button><button type="button" className="del" title="削除" aria-label="削除" onClick={() => setDelAsk(r.id)}>✕</button></>}
             </div>
           ))}
         </div>

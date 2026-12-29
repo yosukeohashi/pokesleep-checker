@@ -48,26 +48,32 @@ export function pokemonPatch(name: string): Partial<CheckerState> {
 }
 
 // 保存した個体をチェッカーに読みこむ
-export function loadRecordToChecker(rec: SavedRecord) {
+/** 保存した個体を、チェッカーの入力の形にする（評価のしかたは base のまま） */
+export function recordToCk(rec: SavedRecord, base: CheckerState = getState().ck): CheckerState | null {
   const name = rec.inputName || rec.pokemon;
-  if (!E.pokeByName(name)) { toast('ポケモンが見つかりませんでした'); return; }
+  if (!E.pokeByName(name)) return null;
   const patch = pokemonPatch(name);
   if (rec.inputName) patch.evoFinal = rec.pokemon;
-  const ck: CheckerState = { ...getState().ck, ...patch };
+  const ck: CheckerState = { ...base, ...patch };
   const slots = slotsFor(ck);
   const find = (k: number, nm: string) => Math.max(0, (slots[k] || []).findIndex(o => nm && String(nm).indexOf(o.n) === 0));
-  Object.assign(patch, {
+  Object.assign(ck, {
     sel: [0, find(1, rec.ing30), find(2, rec.ing60)],
     subs: ([...(rec.subs || []), null, null, null, null, null] as (string | null)[]).slice(0, 5).map(n => n && E.subByName(n) ? n : null),
     nature: M.natures.some(n => n.name === rec.nature) ? rec.nature : '',
-    target: rec.target || '', curLv: rec.curLv === undefined ? '' : String(rec.curLv), nick: rec.memo || ''
+    target: rec.target || '', curLv: rec.curLv === undefined ? '' : String(rec.curLv), nick: rec.memo || '',
+    evos: rec.evos !== '' && rec.evos !== undefined ? Number(rec.evos) || 0 : ck.evos,
+    seeds: rec.seeds !== '' && rec.seeds !== undefined ? Number(rec.seeds) || 0 : 0,
+    editId: ''
   });
-  if (rec.evos !== '' && rec.evos !== undefined) patch.evos = Number(rec.evos) || 0;
-  if (rec.seeds !== '' && rec.seeds !== undefined) patch.seeds = Number(rec.seeds) || 0;
-  setCk(patch);
-  setState({ dash: null });
+  return ck;
+}
+export function loadRecordToChecker(rec: SavedRecord, edit = false) {
+  const ck = recordToCk(rec);
+  if (!ck) { toast('ポケモンが見つかりませんでした'); return; }
+  setState({ ck: { ...ck, editId: edit ? rec.id : '' }, judged: null, dash: null });
   go('checker');
-  toast('保存した個体を読みこみました。「判定する」で最新の基準で判定できます');
+  toast(edit ? '修正したいところを直して「判定する」→「上書き保存」を押してください' : '保存した個体を読みこみました。「判定する」で最新の基準で判定できます');
 }
 
 export default function Checker() {
@@ -76,6 +82,7 @@ export default function Checker() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const resultRef = useRef<HTMLDivElement>(null);
+  const editing = useStore(s => ck.editId ? s.records.find(r => r.id === ck.editId) || null : null);
   const inputPk = ck.poke ? E.pokeByName(ck.poke) : null;
   const pk = inputPk ? judgePokemon(ck.poke, ck.evoFinal) : null;
   const et = ck.plan !== 'auto' ? ck.plan : ck.type;
@@ -112,6 +119,10 @@ export default function Checker() {
   return (
     <div className="checker">
       <div className="ck-main">
+        {editing && <div className="edit-banner" role="status">
+          <span>✏️ <b>{editing.pokemon}{editing.memo ? `（${editing.memo}）` : ''}</b> を修正中。直したら「判定する」→「上書き保存」</span>
+          <button type="button" className="btn sm ghost" onClick={() => setCk({ editId: '' })}>修正をやめる</button>
+        </div>}
         <nav className="steps" aria-label="入力の進み具合">
           {steps.map(([id, label, done, sub, warn], i) => (
             <button type="button" key={id} className={done ? 'done' : (warn ? 'warn' : '')}

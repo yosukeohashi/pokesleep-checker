@@ -2,7 +2,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { M, E } from '../lib/master.ts';
 import { TYPE_LABEL, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
-import { useStore, setState, setCk, saveRecord, toast, defaultChecker } from '../lib/store.ts';
+import { useStore, setState, setCk, saveRecord, replaceRecord, toast, defaultChecker } from '../lib/store.ts';
 import { normalizeTags } from '../lib/storage.ts';
 import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText } from '../components/ui.tsx';
 import { Gauge, DistChart, ShiftBar, DotRow, HBar } from '../components/charts.tsx';
@@ -40,10 +40,17 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
   }
 
   const tags = normalizeTags(ck.saveTags.concat(normalizeTags(ck.tagInput)));
+  const editing = ck.editId ? records.find(r => r.id === ck.editId) || null : null;
   const save = () => {
     saveRecord(L, tags);
-    setCk({ saveTags: [], tagInput: '' });
-    toast('保存しました');
+    setCk({ saveTags: [], tagInput: '', editId: '' });
+    toast(editing ? '別の個体として保存しました' : '保存しました');
+  };
+  const overwrite = () => {
+    if (!editing) return;
+    replaceRecord(editing.id, L, tags);
+    setCk({ saveTags: [], tagInput: '', editId: '' });
+    toast(`${editing.pokemon}${editing.memo ? '（' + editing.memo + '）' : ''}を上書きしました`);
   };
   const copy = async () => {
     const subText = L.subs.map((s: string, i: number) => `Lv${M.levels[i].lv}:${s || 'なし'}`).join(' / ');
@@ -94,7 +101,10 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
       </div>
       <input type="text" className="tag-input" placeholder="自由入力（読点・カンマ区切り）" value={ck.tagInput} onChange={e => setCk({ tagInput: e.target.value })} />
       <div className="btn-row">
-        <Btn kind="primary" onClick={save} disabled={stale}>{stale ? '再判定してから保存' : '保存する'}</Btn>
+        {editing ? <>
+          <Btn kind="primary" onClick={overwrite} disabled={stale}>{stale ? '再判定してから保存' : '上書き保存'}</Btn>
+          <Btn kind="soft" onClick={save} disabled={stale}>別の個体として保存</Btn>
+        </> : <Btn kind="primary" onClick={save} disabled={stale}>{stale ? '再判定してから保存' : '保存する'}</Btn>}
       </div>
       <div className="btn-row three">
         <Btn kind="soft" onClick={copy}>結果をコピー</Btn>

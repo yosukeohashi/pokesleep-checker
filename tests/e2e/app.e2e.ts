@@ -106,3 +106,30 @@ test('チーム編成をスクショから入れる（AIの返事はテスト用
   expect(team[1].name).toBe('バタフリー'); expect(team[1].rec).toBe('');
   expect(errors).toEqual([]);
 });
+
+test('保存した個体を修正して上書き・アイテムを使ったらの比較', async ({ page }) => {
+  const errors = errorsOf(page);
+  await judge(page, 'えるふーん', ['おてつだいスピードS', '食材確率アップS'], 'さみしがり');
+  await page.getByRole('button', { name: '保存する' }).click();
+  const id = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!)[0].id);
+  // アイテムを使ったら
+  await page.locator('button.open-btn').first().click();
+  await expect(page.locator('.dash')).toBeVisible();
+  const sim = page.locator('.card', { hasText: 'アイテムを使ったら' });
+  await sim.locator('select[aria-label="性格"]').selectOption('ひかえめ');
+  await sim.locator('select[aria-label="Lv10のサブスキル"]').selectOption('おてつだいスピードM');
+  await expect(sim.locator('.sim-tbl')).toContainText('総合点', { timeout: 20_000 });
+  await expect(sim.locator('.sim-tbl tr', { hasText: '総合点' }).locator('td').nth(2)).toContainText('+');
+  // 修正（上書き）
+  await page.getByRole('button', { name: '修正する' }).click();
+  await expect(page.locator('.edit-banner')).toBeVisible();
+  await page.locator('.nature-grid button', { hasText: 'いじっぱり' }).click();
+  await page.locator('#checkBtn').click();
+  await expect(page.locator('#result .rank-big')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: '上書き保存' }).click();
+  const recs = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!));
+  expect(recs.length).toBe(1);
+  expect(recs[0].id).toBe(id);
+  expect(recs[0].nature).toBe('いじっぱり');
+  expect(errors).toEqual([]);
+});
