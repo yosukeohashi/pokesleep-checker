@@ -2,7 +2,7 @@
 import { M, dexNo } from './master.ts';
 
 export type AiProvider = 'gemini' | 'claude';
-export interface AiSettings { provider: AiProvider; key: string; model: string }
+export interface AiSettings { provider: AiProvider; key: string; model: string; accurate?: boolean }
 export interface ShotResult { pokemon?: string | null; level?: number | null; nature?: string | null; subskills?: (string | null)[] | null; ingredients?: (string | null)[] | null; skillLevel?: number | null; provider: string }
 
 // 「考える時間」の指定に対応していないモデル（一度断られたら覚えておく）
@@ -14,9 +14,11 @@ const slow = new Set<string>();
 // 混み合っているときに順に試すモデル
 // 無料枠の回数はモデルごとに別なので、上限に届いたら次のモデルへ
 const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+// 速さ優先（ふだん）：軽いモデルから。画像つきでも1〜2秒で返ってくる
+const GEMINI_FAST = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash', 'gemini-3.8-flash'];
 
 export const AI_PROVIDERS: Record<AiProvider, { label: string; model: string }> = {
-  gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-3.8-flash' },
+  gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-3.5-flash-lite' },
   claude: { label: 'Claude（Claude Console）', model: 'claude-sonnet-5' }
 };
 
@@ -57,20 +59,22 @@ function prompt() {
 }
 
 export async function readScreenshot(ai: AiSettings, b64: string, mime: string): Promise<ShotResult> {
-  const { out, provider } = await askVision(ai, prompt(), b64, mime, true);
+  const { out, provider } = await askVision(ai, prompt(), b64, mime);
   return { ...(out as unknown as ShotResult), provider };
 }
 
 // 画像と指示をAIに送り、返ってきたJSONを取り出す（個体の詳細・チーム編成で共通）
-async function askVision(ai: AiSettings, promptText: string, b64: string | string[], mime: string, fast = false): Promise<{ out: Record<string, unknown>; provider: string }> {
+interface AskOpt { fast?: boolean; timeout?: number; single?: boolean }
+async function askVision(ai: AiSettings, promptText: string, b64: string | string[], mime: string, opt: AskOpt = {}): Promise<{ out: Record<string, unknown>; provider: string }> {
+  const fast = opt.fast ?? true;
   const imgs = Array.isArray(b64) ? b64 : [b64];
   if (!ai.key) throw new Error('APIキーが未設定です。設定タブで入力してください。');
-  const model = ai.model || AI_PROVIDERS[ai.provider].model;
+  const model = ai.model || (ai.provider === 'gemini' && ai.accurate ? GEMINI_FALLBACK[0] : AI_PROVIDERS[ai.provider].model);
   let text = '';
   let usedModel = '';
   if (ai.provider === 'gemini') {
     // 混み合っているときは少し待ってやり直し、それでもだめなら別のモデルに切りかえる
-    const all = [...new Set([model, ...GEMINI_FALLBACK])];
+    const all = opt.single ? [model] : [...new Set([model, ...(ai.accurate ? GEMINI_FALLBACK : GEMINI_FAST)])];
     const models = [...all.filter(m => !slow.has(m)), ...all.filter(m => slow.has(m))];
     let lastErr = '';
     const quotaHit: string[] = [];
@@ -81,7 +85,7 @@ async function askVision(ai: AiSettings, promptText: string, b64: string | strin
         // 混んでいて返事がおそいモデルは待たずに次へ（最後のモデルだけはゆっくり待つ）
         const ctl = new AbortController();
         const last = md === models[models.length - 1];
-        const timer = setTimeout(() => ctl.abort(), last ? 60000 : SLOW_MS);
+        const timer = setTimeout(() => ctl.abort(), opt.timeout ?? (last ? 60000 : ai.accurate ? SLOW_MS : 6000));
         let res: Response;
         try {
           res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(md)}:generateContent`, {
@@ -201,7 +205,8 @@ const valid = (n: string | null | undefined) => !!n && !!M.pokemon.find(p => p.n
 
 export async function readTeamShot(ai: AiSettings, b64: string, mime: string, onStep?: (msg: string) => void): Promise<TeamShot> {
   onStep?.('チーム全体を読み取り中…');
-  const first = await askVision(ai, teamPrompt(), b64, mime, true);
+  const t0 = Date.now();
+  const first = await askVision(ai, teamPrompt(), b64, mime, { timeout: ai.accurate ? undefined : 7000 });
   let calls = 1;
   const raw = (Array.isArray(first.out.members) ? first.out.members as RawMember[] : []).slice(0, 5);
   const crops = await Promise.all(raw.map(m => Array.isArray(m.box_2d) && m.box_2d.length === 4 ? cropImage(b64, mime, m.box_2d) : Promise.resolve(null)));
@@ -214,10 +219,12 @@ export async function readTeamShot(ai: AiSettings, b64: string, mime: string, on
   });
   // 自信がないもの・名前がニックネームのものだけ、切り出した絵をまとめて1回でもう一度見る
   const need = out.map((m, i) => ({ m, i })).filter(({ m, i }) => crops[i] && (m.confidence < 0.9 || !m.pokemon || (raw[i].nickname && raw[i].nickname !== m.pokemon)));
-  if (need.length) {
+  // 速さ優先では全体を10秒以内にする：残り時間があるときだけ、短い時間で見直す
+  const left = 9500 - (Date.now() - t0);
+  if (need.length && (ai.accurate || left > 2500)) {
     onStep?.(`${need.length}匹の絵をくわしく確認中…`);
     try {
-      const second = await askVision(ai, checkPrompt(need.length), need.map(({ i }) => crops[i]!.b64), 'image/jpeg', true);
+      const second = await askVision(ai, checkPrompt(need.length), need.map(({ i }) => crops[i]!.b64), 'image/jpeg', ai.accurate ? {} : { timeout: left, single: true });
       calls++;
       const res = Array.isArray(second.out.results) ? second.out.results as RawMember[] : [];
       need.forEach(({ m }, k) => {

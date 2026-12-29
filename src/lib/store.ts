@@ -24,7 +24,7 @@ export interface Settings {
   theme: 'auto' | 'light' | 'dark';
   event: EvEvent & { on: boolean; name: string };
   week: { cat: string; great: boolean; stock: boolean };
-  ai: { provider: 'gemini' | 'claude'; key: string; model: string };
+  ai: { provider: 'gemini' | 'claude'; key: string; model: string; accurate?: boolean };
   cloud: { url: string; key: string };
   big: boolean; oneHand: boolean; lang: 'ja' | 'en';
   home: { order: string[]; hidden: string[] };

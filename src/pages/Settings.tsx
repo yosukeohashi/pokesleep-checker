@@ -78,6 +78,7 @@ export default function Settings() {
             <Btn small kind="ghost" onClick={() => setShowKey(!showKey)}>{showKey ? '隠す' : '表示'}</Btn>
           </div>
         </Field>
+        {ai.provider === 'gemini' && <Switch label="正確さ優先" desc="ふだんは速さ優先（Gemini Flash-Lite・だいたい10秒以内）。オンにすると大きいモデルを先に使います。混んでいると30秒以上かかることがあります" checked={!!ai.accurate} onChange={v => setAi({ accurate: v })} />}
         <Field label="モデル（空欄で標準）"><input type="text" value={ai.model} placeholder={AI_PROVIDERS[ai.provider].model} onChange={e => setAi({ model: e.target.value.trim() })} /></Field>
         <Note>{ai.key ? '使えます。個体値タブの「📷 スクショから入力」で使います。' : 'APIキーを入れると、ポケモンの詳細画面のスクショから入力できます。'}</Note>
         {ai.key && <Btn small kind="ghost" onClick={() => setAi({ key: '' })}>キーを消す</Btn>}
