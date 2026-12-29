@@ -2,26 +2,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { M, E, XT } from '../lib/master.ts';
 import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
-import { useStore, setState, addToTeam, openGrow } from '../lib/store.ts';
-import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip } from '../components/ui.tsx';
+import { useStore, setState, addToTeam, openGrow, toast } from '../lib/store.ts';
+import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText } from '../components/ui.tsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
 import { loadRecordToChecker } from './Checker.tsx';
+import { shareUrl } from '../lib/insights.ts';
 import type { GrowthRow } from '../components/charts.tsx';
-import type { EvResult, StatKey } from '../lib/types.ts';
+import type { EvResult, SavedRecord, StatKey } from '../lib/types.ts';
 
 type Axis = [string, (x: EvResult) => number];
 type FmtRow = [string, (x: EvResult) => string];
 
-export default function Dashboard({ id }: { id: string }) {
+export default function Dashboard({ id, shared }: { id?: string | null; shared?: SavedRecord | null }) {
   const records = useStore(s => s.records);
-  const rec = records.find(r => r.id === id);
+  const rec = shared || records.find(r => r.id === id);
+  const owned = !!rec && records.some(r => r.id === rec.id);
   const p = rec ? E.pokeByName(rec.pokemon) : null;
   const initLv = rec ? (Number(rec.curLv) || Math.min(60, Number((String(rec.capLabel || '').match(/\d+/) || [50])[0]) || 50)) : 50;
   const [lv, setLv] = useState(initLv);
   useEffect(() => { setLv(initLv); window.scrollTo({ top: 0 }); }, [id]); // eslint-disable-line
-  const close = () => setState({ dash: null });
+  const close = () => { if (shared) { setState({ shared: null }); try { history.replaceState(null, '', '#home'); } catch { /* 無視 */ } } else setState({ dash: null }); };
+  const share = async () => { if (!rec) return; toast(await copyText(shareUrl(rec)) ? 'この個体を見せるリンクをコピーしました（メモは入りません）' : 'コピーできませんでした'); };
+  const keepShared = () => { if (!rec) return; const now = Date.now(); setState(s => ({ records: [{ ...rec, ts: rec.ts || now, upd: now, memo: rec.memo || 'もらった個体' }, ...s.records], shared: null, dash: rec.id })); toast('手持ちに保存しました'); };
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
 
   const growth = useMemo(() => {
@@ -65,8 +69,9 @@ export default function Dashboard({ id }: { id: string }) {
 
   return (
     <div className="dash" role="dialog" aria-label="個体ダッシュボード">
-      <div className="dash-bar"><button type="button" className="btn sm ghost" onClick={close}>← もどる</button><b>個体ダッシュボード</b><span /></div>
+      <div className="dash-bar"><button type="button" className="btn sm ghost" onClick={close}>← もどる</button><b>{shared ? '見せてもらった個体' : '個体ダッシュボード'}</b><span /></div>
       <div className="dash-in">
+        {shared && <div className="callout wide-note">リンクで見せてもらった個体です。{owned ? 'すでに手持ちにあります。' : '「手持ちに保存」で自分の手持ちに入れられます。'}</div>}
         <Card className="ds-hero">
           <div className="ds-head">
             <PokeAvatar p={p} size={64} />
@@ -147,9 +152,11 @@ export default function Dashboard({ id }: { id: string }) {
 
         <Card wide>
           <div className="btn-line center">
-            <Btn kind="primary" onClick={() => loadRecordToChecker(rec)}>チェッカーに読みこむ</Btn>
-            <Btn kind="soft" onClick={() => { setState({ dash: null }); addToTeam(rec.pokemon, rec.id); }}>チームに入れる</Btn>
-            <Btn kind="soft" onClick={() => { setState({ dash: null }); openGrow(rec.pokemon, Number(rec.curLv) || 1); }}>育成計算</Btn>
+            {shared && !owned && <Btn kind="primary" onClick={keepShared}>手持ちに保存</Btn>}
+            <Btn kind={shared ? 'soft' : 'primary'} onClick={() => { setState({ shared: null }); loadRecordToChecker(rec); }}>チェッカーに読みこむ</Btn>
+            {!shared && <Btn kind="soft" onClick={() => { setState({ dash: null }); addToTeam(rec.pokemon, rec.id); }}>チームに入れる</Btn>}
+            {!shared && <Btn kind="soft" onClick={() => { setState({ dash: null }); openGrow(rec.pokemon, Number(rec.curLv) || 1); }}>育成計算</Btn>}
+            {!shared && <Btn kind="soft" onClick={share}>リンクで見せる</Btn>}
           </div>
         </Card>
       </div>

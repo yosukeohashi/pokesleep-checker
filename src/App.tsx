@@ -52,6 +52,9 @@ function useTheme() {
 export default function App() {
   const page = useStore(s => s.page);
   const dash = useStore(s => s.dash);
+  const shared = useStore(s => s.shared);
+  const big = useStore(s => s.settings.big);
+  const oneHand = useStore(s => s.settings.oneHand);
   const toastMsg = useStore(s => s.toast);
   const version = useStore(s => s.version);
   const theme = useTheme();
@@ -62,7 +65,7 @@ export default function App() {
   const Page = cur[2];
   const nextTheme = ({ auto: 'dark', dark: 'light', light: 'auto' } as const)[theme];
   return (
-    <div className={`app ${dash ? 'dash-open' : ''}`}>
+    <div className={`app ${dash || shared ? 'dash-open' : ''} ${big ? 'big' : ''} ${oneHand ? 'onehand' : ''}`}>
       <header className="topbar">
         <div className="brand" onClick={() => go('home')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('home'); }}>
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
@@ -103,7 +106,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {dash && <Dashboard id={dash} />}
+      {shared ? <Dashboard shared={shared} /> : dash && <Dashboard id={dash} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       <UpdateBar />
     </div>

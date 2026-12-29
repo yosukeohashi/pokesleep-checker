@@ -26,17 +26,21 @@ export interface Settings {
   week: { cat: string; great: boolean; stock: boolean };
   ai: { provider: 'gemini' | 'claude'; key: string; model: string };
   cloud: { url: string; key: string };
+  big: boolean; oneHand: boolean;
+  home: { order: string[]; hidden: string[] };
+  reach: number;
 }
+export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
 export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
 export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[];
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; shared: SavedRecord | null;
   cloudState: { last: string; error: string };
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -68,10 +72,15 @@ const initial: AppState = {
     event: { on: false, name: '', ingPlus: 0, skillMult: 1, berryMult: 1, cookMult: 1 },
     week: { cat: 'auto', great: true, stock: false },
     ai: { provider: 'gemini', key: '', model: '' },
-    cloud: { url: '', key: '' }
+    cloud: { url: '', key: '' },
+    big: false, oneHand: false,
+    home: { order: [], hidden: [] },
+    reach: -1
   },
   synced: { added: [], lastSync: '' },
   goals: [],             // 目標（ポケモンと目指すランク）
+  weeks: [],             // カビゴン評価の週の記録
+  shared: null,          // 共有リンクで開いた個体
   tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
   cloudState: { last: '', error: '' }
 };

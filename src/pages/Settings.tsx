@@ -41,6 +41,8 @@ export default function Settings() {
       <Card title="表示">
         <div className="lbl">配色</div>
         <Seg value={settings.theme} onChange={v => update('settings', { theme: v })} options={[['auto', '端末の設定に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']]} />
+        <Switch label="文字を大きく" desc="画面の文字とボタンを少し大きくします" checked={settings.big} onChange={v => update('settings', { big: v })} />
+        <Switch label="片手モード（スマホ）" desc="個体値の画面で「判定する」ボタンを画面の下に固定し、親指で押しやすくします" checked={settings.oneHand} onChange={v => update('settings', { oneHand: v })} />
         {!storageAvailable() && <Note tone="warn">この画面ではブラウザに保存できないため、設定や保存した個体は閉じると消えます。</Note>}
       </Card>
       <CloudCard />

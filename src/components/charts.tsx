@@ -330,3 +330,31 @@ export function HistoryChart({ pts, onPick }: { pts: HistPoint[]; onPick?: (id: 
     </div>
   );
 }
+
+// 週の記録：集めたエナジー（棒）と、記録したときの予測（横線）
+export function WeekChart({ rows }: { rows: { label: string; v: number; f: number | null; rank: string }[] }) {
+  const W = 340, H = 170, x0 = 8, x1 = W - 8, yT = 22, yB = H - 22;
+  const max = Math.max(1, ...rows.map(r => Math.max(r.v, r.f || 0))) * 1.08;
+  const n = rows.length, slot = (x1 - x0) / Math.max(n, 1), bw = Math.min(34, slot * 0.6);
+  const Y = (v: number) => yB - v / max * (yB - yT);
+  const short = (v: number) => v >= 1e6 ? (Math.round(v / 1e5) / 10) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v));
+  return (
+    <figure className="viz">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="週ごとに集めたエナジー">
+        <line x1={x0} x2={x1} y1={yB} y2={yB} className="stroke-axis" />
+        {rows.map((r, i) => {
+          const cx = x0 + slot * (i + 0.5);
+          return (
+            <g key={i}>
+              <rect x={f(cx - bw / 2)} y={f(Y(r.v))} width={f(bw)} height={f(yB - Y(r.v))} rx="4" fill="var(--brand)" opacity={i === n - 1 ? 1 : 0.55}><title>{`${r.label}：${Math.round(r.v).toLocaleString()}（${r.rank}）${r.f ? ` 予測${r.f.toLocaleString()}` : ''}`}</title></rect>
+              {r.f !== null && <line x1={f(cx - bw / 2 - 3)} x2={f(cx + bw / 2 + 3)} y1={f(Y(r.f))} y2={f(Y(r.f))} stroke="#d4a017" strokeWidth="2.5" />}
+              <text x={f(cx)} y={f(Y(r.v) - 5)} textAnchor="middle" fontSize="9" fontWeight="800" className="fill-text">{short(r.v)}</text>
+              <text x={f(cx)} y={yB + 12} textAnchor="middle" fontSize="9" className="fill-muted">{r.label}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption>棒＝その週に集めたエナジー、黄色の線＝記録したときのチームの予測。最新の週が濃い色です。{rows.length > 0 && `最新：${rows[rows.length - 1].rank}`}</figcaption>
+    </figure>
+  );
+}

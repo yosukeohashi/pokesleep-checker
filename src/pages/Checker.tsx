@@ -1,12 +1,13 @@
 // 個体値チェッカー（入力）
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, E, judgePokemon, toKatakana } from '../lib/master.ts';
-import { STAT_KEYS, STAT_LABEL, STAT_SHORT, TYPE_LABEL, TYPE_SHORT, RANK_JP, fmtTime } from '../lib/engine.ts';
-import { useStore, setCk, setState, getState, toast, defaultChecker, go, type CheckerState } from '../lib/store.ts';
+import { STAT_KEYS, STAT_LABEL, STAT_SHORT, TYPE_LABEL, TYPE_SHORT, RANK_JP, RANK_COLOR, fmtTime, fmtTop, type JudgeResult } from '../lib/engine.ts';
+import { keepAdvice, type KeepAdvice } from '../lib/insights.ts';
+import { useStore, setCk, setState, getState, toast, defaultChecker, go, saveRecord, type CheckerState } from '../lib/store.ts';
 import type { Ctx, IngAmount, Pokemon, SavedRecord, Specialty, StatKey } from '../lib/types.ts';
 import { runJudge } from '../lib/judgeClient.ts';
 import { readScreenshot, shrinkImage, type ShotResult } from '../lib/ai.ts';
-import { Card, Seg, Field, Switch, Btn, Note } from '../components/ui.tsx';
+import { Card, Seg, Field, Switch, Btn, Note, Modal, Check } from '../components/ui.tsx';
 import { PokeAvatar, OfficialLink } from '../components/icons.tsx';
 import Result from './Result.tsx';
 import LevelSim from './LevelSim.tsx';
@@ -131,6 +132,10 @@ export default function Checker() {
         <SavedList pk={pk} />
         <Criteria />
       </div>
+      <div className="onehand-bar">
+        <Btn kind="primary" onClick={check} disabled={busy}>{busy ? '計算中…' : stale ? 'もう一度判定する' : '判定する'}</Btn>
+        {judged && <Btn kind="soft" onClick={() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>結果へ</Btn>}
+      </div>
       {stale && <button type="button" className="stale-bar" onClick={check}>入力が変わりました。<b>もう一度判定する</b></button>}
     </div>
   );
@@ -155,6 +160,7 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
   const fmtCat = (v: number) => v === 1 ? '標準' : (v > 1 ? `×${v}（重視）` : `×${v}（控えめ）`);
   const stat = (x: Pokemon & { ev: NonNullable<Pokemon['ev']> }, nm: string) => <><b>{nm}</b>：おてつだい時間 {fmtTime(x.ev.freq)}／食材確率 {x.ev.ing}%／スキル確率 {x.ev.skill}%／最大所持数 {x.ev.carry}／{x.ev.berry}{x.skill !== pk?.skill ? `／${x.skill}` : ''}</>;
 
+  const [batch, setBatch] = useState<File[] | null>(null);
   const onShot = async (file: File | undefined) => {
     if (!file) return;
     setShot({ busy: true });
@@ -167,7 +173,8 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
 
   return (
     <Card id="cardPoke" title="ポケモン" actions={<Btn small kind="soft" onClick={() => ai.key ? fileRef.current?.click() : (toast('設定タブでAIのAPIキーを入れると使えます'), go('settings'))}>📷 スクショから入力</Btn>}>
-      <input type="file" ref={fileRef} accept="image/*" hidden onChange={e => { const f0 = e.target.files?.[0]; e.target.value = ''; onShot(f0); }} />
+      <input type="file" ref={fileRef} accept="image/*" multiple hidden onChange={e => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length > 1) setBatch(fs); else onShot(fs[0]); }} />
+      {batch && <BatchShots files={batch} onClose={() => setBatch(null)} />}
       {shot && (shot.busy ? <Note><span className="spin" />画像を読み取り中…（10〜20秒ほどかかります）</Note>
         : shot.error ? <div className="error">{shot.error}</div> : <div className="callout">{shot.msg}</div>)}
       <div className="poke-pick">
@@ -237,9 +244,9 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
 }
 
 // AIで読み取った内容を入力に反映し、結果のメッセージを返す
-function applyScreenshot(r: ShotResult) {
+export function shotPatch(base: CheckerState, r: ShotResult) {
   const got: string[] = [], miss: string[] = [];
-  let ck = getState().ck;
+  let ck = base;
   const patch: Partial<CheckerState> = {};
   if (r.pokemon) {
     if (E.pokeByName(r.pokemon)) { Object.assign(patch, pokemonPatch(r.pokemon)); got.push('ポケモン：' + r.pokemon); }
@@ -272,6 +279,10 @@ function applyScreenshot(r: ShotResult) {
     if (M.natures.some(n => n.name === r.nature)) { patch.nature = r.nature; got.push('性格：' + r.nature); }
     else miss.push(`性格「${r.nature}」`);
   }
+  return { patch, got, miss };
+}
+function applyScreenshot(r: ShotResult) {
+  const { patch, got, miss } = shotPatch(getState().ck, r);
   setCk(patch);
   return <>読み取りました（{r.provider}）：{got.join('・') || 'なし'}{miss.length > 0 && <><br /><span className="bad">読み取れなかった項目：{miss.join('・')}</span></>}<br />まちがいがないか確認してから「判定する」を押してください。進化回数とメインスキルのたねは画面から分からないので、自分で選んでください。</>;
 }
@@ -414,5 +425,78 @@ function OptionsCard({ ck }: { ck: CheckerState }) {
       </div>
       <Btn small kind="ghost" onClick={() => { const d = defaultChecker(); setCk({ style: d.style, energy: d.energy, skillAssume: d.skillAssume, medal: 0, opts: d.opts }); }}>初期設定にもどす</Btn>
     </details>
+  );
+}
+
+// 何枚かのスクショをまとめて読み取り・判定して、残すものだけ保存する
+interface BatchRow { name: string; url: string; status: 'wait' | 'busy' | 'ok' | 'ng'; msg?: string; ck?: CheckerState; res?: JudgeResult; advice?: KeepAdvice; keep: boolean }
+function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) {
+  const ai = useStore(s => s.settings.ai);
+  const [rows, setRows] = useState<BatchRow[]>(() => files.map(f => ({ name: f.name, url: URL.createObjectURL(f), status: 'wait', keep: false })));
+  const [running, setRunning] = useState(false);
+  const started = useRef(false);
+  const patchRow = (i: number, p: Partial<BatchRow>) => setRows(rs => rs.map((r, k) => k === i ? { ...r, ...p } : r));
+  const run = async () => {
+    if (started.current) return;
+    started.current = true;
+    setRunning(true);
+    const cur = getState().ck;
+    const base: CheckerState = { ...defaultChecker(), style: cur.style, energy: cur.energy, skillAssume: cur.skillAssume, medal: cur.medal, opts: cur.opts, cap: cur.cap };
+    for (let i = 0; i < files.length; i++) {
+      patchRow(i, { status: 'busy' });
+      try {
+        const img = await shrinkImage(files[i]);
+        const r = await readScreenshot(ai, img.b64, img.mime);
+        const { patch, miss } = shotPatch(base, r);
+        const ck: CheckerState = { ...base, ...patch };
+        if (!ck.type) throw new Error('ポケモンが読み取れませんでした');
+        if (!ck.nature) throw new Error('性格が読み取れませんでした');
+        const res = await runJudge(buildCtx(ck));
+        const advice = keepAdvice(res.record, getState().records);
+        patchRow(i, { status: 'ok', ck, res, advice, keep: advice.kind !== 'low', msg: miss.length ? '読み取れなかった項目：' + miss.join('・') : '' });
+      } catch (e) {
+        patchRow(i, { status: 'ng', msg: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    setRunning(false);
+  };
+  useEffect(() => { void run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const okRows = rows.filter(r => r.status === 'ok');
+  const save = () => {
+    const pick = rows.filter(r => r.status === 'ok' && r.keep && r.res);
+    pick.forEach(r => saveRecord(r.res!.record, []));
+    toast(`${pick.length}匹を保存しました`);
+    rows.forEach(r => URL.revokeObjectURL(r.url));
+    onClose();
+  };
+  const open = (r: BatchRow) => { if (r.ck) { setCk(r.ck); setState({ judged: null }); onClose(); toast('チェッカーに入れました。「判定する」で結果をくわしく見られます'); } };
+  return (
+    <Modal title={`スクショ${files.length}枚をまとめて判定`} onClose={() => { if (!running) onClose(); }}>
+      <Note>{running ? <><span className="spin" />読み取り中…（1枚10〜20秒）</> : '読み取りが終わりました。残す個体にチェックを入れて保存してください。'} 進化回数とメインスキルのたねは0として判定しています。</Note>
+      <div className="batch">
+        {rows.map((r, i) => (
+          <div key={i} className={`batch-row ${r.status}`}>
+            <img src={r.url} alt="" />
+            <div className="b-body">
+              {r.status === 'ok' && r.res ? <>
+                <div className="b-h"><b style={{ color: RANK_COLOR[r.res.rankObj.rank] }}>{r.res.rankObj.rank}</b><span>{r.res.record.pokemon}</span><span className="b-sc">{r.res.total}点・上位{fmtTop(r.res.topPct)}</span></div>
+                <div className="b-sub">{r.ck?.nature}・{(r.ck?.subs || []).filter(Boolean).join('／')}</div>
+                {r.advice && <div className={`b-adv ${r.advice.kind}`}>{r.advice.title}</div>}
+                {r.msg && <div className="b-sub bad">{r.msg}</div>}
+                <div className="b-act">
+                  <Check checked={r.keep} onChange={v => patchRow(i, { keep: v })}>保存する</Check>
+                  <button type="button" className="link-btn blue" onClick={() => open(r)}>チェッカーで開く</button>
+                </div>
+              </> : r.status === 'ng' ? <div className="b-sub bad">{r.name}：{r.msg}</div>
+                : <div className="b-sub">{r.status === 'busy' ? <><span className="spin" />読み取り中…</> : '順番待ち'}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="btn-row">
+        <Btn kind="primary" disabled={running || !okRows.some(r => r.keep)} onClick={save}>チェックした{okRows.filter(r => r.keep).length}匹を保存</Btn>
+        <Btn kind="ghost" disabled={running} onClick={onClose}>閉じる</Btn>
+      </div>
+    </Modal>
   );
 }

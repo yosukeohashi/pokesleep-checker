@@ -7,6 +7,7 @@ import { normalizeTags } from '../lib/storage.ts';
 import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText } from '../components/ui.tsx';
 import { Gauge, DistChart, ShiftBar, DotRow, HBar } from '../components/charts.tsx';
 import { SubDot } from '../components/icons.tsx';
+import { keepAdvice, chances } from '../lib/insights.ts';
 import type { Judged } from '../lib/store.ts';
 import type { JudgeResult } from '../lib/engine.ts';
 import type { Ctx, EvResult, RecordDraft, SavedRecord } from '../lib/types.ts';
@@ -74,6 +75,8 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
         <div>重み付け<b>{r1(cur.wIdeal)}%</b>理想個体比</div>
       </div>
       {compare && <div className="compare">{compare}</div>}
+      <KeepBox L={L} />
+      <ChanceBox r={r} />
       <div className="res-tabs" role="tablist">
         {TABS.map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
@@ -106,6 +109,38 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
         </Modal>
       )}
     </Card>
+  );
+}
+
+// 残す？逃がす？
+function KeepBox({ L }: { L: RecordDraft }) {
+  const records = useStore(s => s.records);
+  const same = (r: SavedRecord) => r.pokemon === L.pokemon && r.nature === L.nature && r.total === L.total && (r.subs || []).join() === [...(L.subs || []), '', '', '', '', ''].slice(0, 5).join();
+  const others = records.filter(r => !same(r));
+  const saved = others.length !== records.length;
+  const a = useMemo(() => keepAdvice(L, others), [L, others.length]); // eslint-disable-line
+  return (
+    <div className={`keep ${a.kind}`}>
+      <div className="keep-h"><b>{a.title}</b>{saved && <small>保存済み</small>}</div>
+      <div className="keep-d">{a.detail}{a.gain !== null && Math.abs(a.gain) >= 1 && <> 1日のエナジーは{a.kind === 'best' ? 'ベスト' : '比べた個体'}より <b className={a.gain >= 0 ? 'good-t' : 'bad-t'}>{a.gain >= 0 ? '+' : ''}{nf(a.gain)}</b>。</>}</div>
+    </div>
+  );
+}
+
+// 厳選の確率（同じポケモン・同じ条件のランダムな個体から）
+function ChanceBox({ r }: { r: JudgeResult }) {
+  const list = useMemo(() => chances(r.dist.tot).filter(c => c.p > 0), [r]);
+  if (!list.length) return null;
+  const pc = (p: number) => p >= 0.1 ? Math.round(p * 100) + '%' : p >= 0.01 ? (Math.round(p * 1000) / 10) + '%' : (Math.round(p * 10000) / 100) + '%';
+  return (
+    <details className="chance">
+      <summary>このポケモンの厳選の確率<small>何匹つかまえれば出る？</small></summary>
+      <div className="tbl-wrap"><table className="tbl small">
+        <thead><tr><th>ランク</th><th>出る確率</th><th>50%で出るまで</th><th>90%で出るまで</th></tr></thead>
+        <tbody>{list.map(c => <tr key={c.rank}><td><b style={{ color: RANK_COLOR[c.rank] }}>{c.rank}以上</b></td><td>{pc(c.p)}</td><td>{c.n50 ?? '－'}匹</td><td>{c.n90 ?? '－'}匹</td></tr>)}</tbody>
+      </table></div>
+      <p className="cap">同じポケモン・同じ食材・同じ評価オプションで、性格とサブスキルをランダムに付けた{r.dist.tot.length.toLocaleString()}体から計算した目安です。</p>
+    </details>
   );
 }
 
