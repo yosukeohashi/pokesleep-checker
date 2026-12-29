@@ -88,8 +88,7 @@ test('チーム編成をスクショから入れる（AIの返事はテスト用
           { pokemon: 'エルフーン', dex: 547, level: 30, nickname: 'わたぼう', box_2d: [100, 50, 300, 250], confidence: 0.6, candidates: ['モンメン'] },
           { pokemon: 'バタフリー', dex: 12, level: 25, nickname: 'バタフリー', box_2d: [100, 300, 300, 500], confidence: 0.97, candidates: [] },
           { pokemon: null, level: 10, nickname: '？', box_2d: [100, 550, 300, 750], confidence: 0.1, candidates: [] }] }
-      : call === 2 ? { pokemon: 'エルフーン', dex: 547, confidence: 0.92, candidates: ['モンメン'] }
-      : { pokemon: null, confidence: 0.2, candidates: ['バタフリー'] };
+      : { results: [{ pokemon: 'エルフーン', dex: 547, confidence: 0.92, candidates: ['モンメン'] }, { pokemon: null, confidence: 0.2, candidates: ['バタフリー'] }] };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(body) }] } }] }) });
   });
   await page.goto('#team'); await page.reload();
@@ -100,6 +99,7 @@ test('チーム編成をスクショから入れる（AIの返事はテスト用
   await expect(page.locator('.st-row').nth(2)).toContainText('種類がわかりません');
   await expect(page.locator('.st-crop')).toHaveCount(3);
   await page.getByRole('button', { name: '3匹目を外す' }).click();
+  expect(call).toBe(2); // 2回目はまとめて1回
   await page.getByRole('button', { name: 'このチームにする' }).click();
   const team = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_team')!).members);
   expect(team[0].name).toBe('エルフーン'); expect(team[0].lv).toBe(30); expect(team[0].rec).not.toBe('');

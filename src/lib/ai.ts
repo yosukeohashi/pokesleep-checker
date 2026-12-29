@@ -5,6 +5,12 @@ export type AiProvider = 'gemini' | 'claude';
 export interface AiSettings { provider: AiProvider; key: string; model: string }
 export interface ShotResult { pokemon?: string | null; level?: number | null; nature?: string | null; subskills?: (string | null)[] | null; ingredients?: (string | null)[] | null; skillLevel?: number | null; provider: string }
 
+// 「考える時間」の指定に対応していないモデル（一度断られたら覚えておく）
+const noThink = new Set<string>();
+// 返事を待つ長さ（これより遅いモデルは、この画面を開いている間は後回しにする）
+const SLOW_MS = 14000;
+const slow = new Set<string>();
+
 // 混み合っているときに順に試すモデル
 // 無料枠の回数はモデルごとに別なので、上限に届いたら次のモデルへ
 const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
@@ -51,31 +57,48 @@ function prompt() {
 }
 
 export async function readScreenshot(ai: AiSettings, b64: string, mime: string): Promise<ShotResult> {
-  const { out, provider } = await askVision(ai, prompt(), b64, mime);
+  const { out, provider } = await askVision(ai, prompt(), b64, mime, true);
   return { ...(out as unknown as ShotResult), provider };
 }
 
 // 画像と指示をAIに送り、返ってきたJSONを取り出す（個体の詳細・チーム編成で共通）
-async function askVision(ai: AiSettings, promptText: string, b64: string, mime: string): Promise<{ out: Record<string, unknown>; provider: string }> {
+async function askVision(ai: AiSettings, promptText: string, b64: string | string[], mime: string, fast = false): Promise<{ out: Record<string, unknown>; provider: string }> {
+  const imgs = Array.isArray(b64) ? b64 : [b64];
   if (!ai.key) throw new Error('APIキーが未設定です。設定タブで入力してください。');
   const model = ai.model || AI_PROVIDERS[ai.provider].model;
   let text = '';
   let usedModel = '';
   if (ai.provider === 'gemini') {
     // 混み合っているときは少し待ってやり直し、それでもだめなら別のモデルに切りかえる
-    const models = [...new Set([model, ...GEMINI_FALLBACK])];
+    const all = [...new Set([model, ...GEMINI_FALLBACK])];
+    const models = [...all.filter(m => !slow.has(m)), ...all.filter(m => slow.has(m))];
     let lastErr = '';
     const quotaHit: string[] = [];
     outer: for (const md of models) {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(md)}:generateContent`, {
+        // 速さ優先のときは「考える時間」を短くする（対応していないモデルなら、外してやり直す）
+        const think = fast && !noThink.has(md) ? { thinkingConfig: { thinkingLevel: 'low' } } : {};
+        // 混んでいて返事がおそいモデルは待たずに次へ（最後のモデルだけはゆっくり待つ）
+        const ctl = new AbortController();
+        const last = md === models[models.length - 1];
+        const timer = setTimeout(() => ctl.abort(), last ? 60000 : SLOW_MS);
+        let res: Response;
+        try {
+          res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(md)}:generateContent`, {
+          signal: ctl.signal,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }, { inline_data: { mime_type: mime, data: b64 } }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+            contents: [{ parts: [{ text: promptText }, ...imgs.map(d => ({ inline_data: { mime_type: mime, data: d } }))] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0, ...think }
           })
-        });
+          });
+        } catch (err) {
+          clearTimeout(timer);
+          if (ctl.signal.aborted) { lastErr = 'timeout'; slow.add(md); continue outer; }
+          throw new Error('Gemini：つながりませんでした（ネット接続を確かめてください）');
+        }
+        clearTimeout(timer);
         const json = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }));
         if (!json.error) {
           text = (json.candidates && json.candidates[0] && json.candidates[0].content.parts.map((x: { text?: string }) => x.text || '').join('')) || '';
@@ -83,6 +106,7 @@ async function askVision(ai: AiSettings, promptText: string, b64: string, mime: 
           break outer;
         }
         lastErr = json.error.message || `HTTP ${res.status}`;
+        if (res.status === 400 && /think/i.test(lastErr) && !noThink.has(md)) { noThink.add(md); attempt--; continue; }
         const busy = res.status === 503 || res.status === 429 || res.status === 500 || /high demand|overloaded|unavailable|try again/i.test(lastErr);
         const gone = res.status === 404 || /not found|not supported|no longer available/i.test(lastErr);
         const quota = /quota|exceeded|limit/i.test(lastErr);
@@ -101,7 +125,7 @@ async function askVision(ai: AiSettings, promptText: string, b64: string, mime: 
       headers: { 'Content-Type': 'application/json', 'x-api-key': ai.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
         model, max_tokens: 1024,
-        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }, { type: 'text', text: promptText }] }]
+        messages: [{ role: 'user', content: [...imgs.map(d => ({ type: 'image', source: { type: 'base64', media_type: mime, data: d } })), { type: 'text', text: promptText }] }]
       })
     });
     const json = await res.json();
@@ -134,11 +158,11 @@ function teamPrompt() {
     'ポケモン：' + names().join('、')
   ].join('\n');
 }
-function onePrompt() {
+function checkPrompt(n: number) {
   return [
-    'この画像は、スマホゲーム「ポケモンスリープ」に出てくるポケモン1匹の絵です。',
-    '絵の形・色・模様だけを見て、どのポケモンかを答えてください。文字は無視してください。JSONだけを返してください。',
-    '{"pokemon":"種類の名前","dex":全国図鑑番号,"confidence":0から1,"candidates":["2番目に近い種類","3番目に近い種類"]}',
+    `ここに${n}枚の画像があります。どれもスマホゲーム「ポケモンスリープ」に出てくるポケモン1匹の絵です。`,
+    '1枚ずつ、絵の形・色・模様だけを見て、どのポケモンかを答えてください。文字は無視してください。JSONだけを返してください。',
+    '{"results":[{"pokemon":"種類の名前","dex":全国図鑑番号,"confidence":0から1,"candidates":["2番目に近い種類","3番目に近い種類"]}]}（画像の順番どおり、ちょうど' + n + '個）',
     '進化前・進化後をまちがえないように注意してください。種類の名前は必ず次の候補から選んでください。',
     'ポケモン：' + names().join('、')
   ].join('\n');
@@ -177,41 +201,37 @@ const valid = (n: string | null | undefined) => !!n && !!M.pokemon.find(p => p.n
 
 export async function readTeamShot(ai: AiSettings, b64: string, mime: string, onStep?: (msg: string) => void): Promise<TeamShot> {
   onStep?.('チーム全体を読み取り中…');
-  const first = await askVision(ai, teamPrompt(), b64, mime);
+  const first = await askVision(ai, teamPrompt(), b64, mime, true);
   let calls = 1;
   const raw = (Array.isArray(first.out.members) ? first.out.members as RawMember[] : []).slice(0, 5);
-  const out: TeamMember[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const m = raw[i];
-    const crop = Array.isArray(m.box_2d) && m.box_2d.length === 4 ? await cropImage(b64, mime, m.box_2d) : null;
-    let pokemon = valid(m.pokemon) ? m.pokemon! : null;
+  const crops = await Promise.all(raw.map(m => Array.isArray(m.box_2d) && m.box_2d.length === 4 ? cropImage(b64, mime, m.box_2d) : Promise.resolve(null)));
+  const out: TeamMember[] = raw.map((m, i) => {
     let conf = Math.max(0, Math.min(1, Number(m.confidence) || 0));
+    const pokemon = valid(m.pokemon) ? m.pokemon! : null;
     if (!checkDex(m.pokemon, m.dex)) conf = Math.min(conf, 0.5);
-    // 名前の欄が種類名そのままなら、絵の判断と合っているかの手がかりになる
     if (m.nickname && valid(m.nickname) && m.nickname === pokemon) conf = Math.max(conf, 0.95);
-    let alts = (m.candidates || []).filter(valid);
-    let note = '';
-    // 自信がないもの・名前がニックネームのものは、切り出した絵だけでもう一度見る
-    if (crop && (conf < 0.9 || !pokemon || (m.nickname && m.nickname !== pokemon))) {
-      onStep?.(`${i + 1}匹目の絵をくわしく確認中…`);
-      try {
-        const second = await askVision(ai, onePrompt(), crop.b64, 'image/jpeg');
-        calls++;
-        const o = second.out as RawMember;
+    return { pokemon, level: m.level ? Number(m.level) : null, nickname: m.nickname || null, confidence: conf, alts: (m.candidates || []).filter(valid), crop: crops[i] ? crops[i]!.url : null, note: '' };
+  });
+  // 自信がないもの・名前がニックネームのものだけ、切り出した絵をまとめて1回でもう一度見る
+  const need = out.map((m, i) => ({ m, i })).filter(({ m, i }) => crops[i] && (m.confidence < 0.9 || !m.pokemon || (raw[i].nickname && raw[i].nickname !== m.pokemon)));
+  if (need.length) {
+    onStep?.(`${need.length}匹の絵をくわしく確認中…`);
+    try {
+      const second = await askVision(ai, checkPrompt(need.length), need.map(({ i }) => crops[i]!.b64), 'image/jpeg', true);
+      calls++;
+      const res = Array.isArray(second.out.results) ? second.out.results as RawMember[] : [];
+      need.forEach(({ m }, k) => {
+        const o = res[k];
+        if (!o || !valid(o.pokemon)) return;
         let c2 = Math.max(0, Math.min(1, Number(o.confidence) || 0));
         if (!checkDex(o.pokemon, o.dex)) c2 = Math.min(c2, 0.5);
-        if (valid(o.pokemon)) {
-          if (o.pokemon === pokemon) { conf = Math.max(conf, c2, 0.9); note = '2回見て同じ答え'; }
-          else if (c2 >= conf) { alts = [pokemon, ...alts].filter((x): x is string => !!x); pokemon = o.pokemon!; conf = c2 * 0.9; note = '絵だけで見直して変えました'; }
-          else { alts = [o.pokemon!, ...alts]; note = '見直しでは別の答えも出ました'; conf = Math.min(conf, 0.7); }
-          alts = [...alts, ...((o.candidates || []).filter(valid))];
-        }
-      } catch { /* 2回目が失敗しても1回目の答えを使う */ }
-    }
-    out.push({
-      pokemon, level: m.level ? Number(m.level) : null, nickname: m.nickname || null, confidence: conf,
-      alts: [...new Set(alts)].filter(x => x !== pokemon).slice(0, 3), crop: crop ? crop.url : null, note
-    });
+        if (o.pokemon === m.pokemon) { m.confidence = Math.max(m.confidence, c2, 0.9); m.note = '2回見て同じ答え'; }
+        else if (c2 >= m.confidence) { m.alts = [m.pokemon, ...m.alts].filter((x): x is string => !!x); m.pokemon = o.pokemon!; m.confidence = c2 * 0.9; m.note = '絵だけで見直して変えました'; }
+        else { m.alts = [o.pokemon!, ...m.alts]; m.note = '見直しでは別の答えも出ました'; m.confidence = Math.min(m.confidence, 0.7); }
+        m.alts = [...m.alts, ...((o.candidates || []).filter(valid))];
+      });
+    } catch { /* 2回目が失敗しても1回目の答えを使う */ }
   }
+  out.forEach(m => { m.alts = [...new Set(m.alts)].filter(x => x !== m.pokemon).slice(0, 3); });
   return { members: out, provider: first.provider, calls };
 }
