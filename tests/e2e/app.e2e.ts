@@ -74,3 +74,24 @@ test('使いやすさの点検（axe：重大・深刻なし）', async ({ page 
   }
   expect(found).toEqual([]);
 });
+
+test('チーム編成をスクショから入れる（AIの返事はテスト用の作り物）', async ({ page }) => {
+  const errors = errorsOf(page);
+  await judge(page, 'えるふーん', ['食材確率アップM'], 'ひかえめ');
+  await page.getByRole('button', { name: '保存する' }).click();
+  await page.evaluate(() => { const k = 'pks2_settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.ai = { provider: 'gemini', key: 'test-key', model: '' }; localStorage.setItem(k, JSON.stringify(s)); });
+  await page.route('https://generativelanguage.googleapis.com/**', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ members: [{ pokemon: 'エルフーン', level: 30, nickname: 'わたぼう' }, { pokemon: 'バタフリー', level: 25, nickname: null }, { pokemon: null, level: 10, nickname: '？' }] }) }] } }] })
+  }));
+  await page.goto('#team'); await page.reload();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'team.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('.st-row')).toHaveCount(2);
+  await expect(page.locator('.modal')).toContainText('1匹は種類がわからなかった');
+  await page.getByRole('button', { name: 'このチームにする' }).click();
+  const team = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_team')!).members);
+  expect(team[0].name).toBe('エルフーン'); expect(team[0].lv).toBe(30); expect(team[0].rec).not.toBe('');
+  expect(team[1].name).toBe('バタフリー'); expect(team[1].rec).toBe('');
+  expect(errors).toEqual([]);
+});

@@ -51,6 +51,12 @@ function prompt() {
 }
 
 export async function readScreenshot(ai: AiSettings, b64: string, mime: string): Promise<ShotResult> {
+  const { out, provider } = await askVision(ai, prompt(), b64, mime);
+  return { ...(out as unknown as ShotResult), provider };
+}
+
+// 画像と指示をAIに送り、返ってきたJSONを取り出す（個体の詳細・チーム編成で共通）
+async function askVision(ai: AiSettings, promptText: string, b64: string, mime: string): Promise<{ out: Record<string, unknown>; provider: string }> {
   if (!ai.key) throw new Error('APIキーが未設定です。設定タブで入力してください。');
   const model = ai.model || AI_PROVIDERS[ai.provider].model;
   let text = '';
@@ -66,7 +72,7 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt() }, { inline_data: { mime_type: mime, data: b64 } }] }],
+            contents: [{ parts: [{ text: promptText }, { inline_data: { mime_type: mime, data: b64 } }] }],
             generationConfig: { responseMimeType: 'application/json', temperature: 0 }
           })
         });
@@ -95,7 +101,7 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
       headers: { 'Content-Type': 'application/json', 'x-api-key': ai.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
         model, max_tokens: 1024,
-        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }, { type: 'text', text: prompt() }] }]
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }, { type: 'text', text: promptText }] }]
       })
     });
     const json = await res.json();
@@ -105,6 +111,23 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
   const m = String(text).match(/\{[\s\S]*\}/);
   if (!m) throw new Error('読み取り結果を解釈できませんでした');
   const out = JSON.parse(m[0]);
-  out.provider = ai.provider === 'gemini' ? 'Gemini' + (usedModel && usedModel !== model ? `（${usedModel}）` : '') : 'Claude';
-  return out;
+  return { out, provider: ai.provider === 'gemini' ? 'Gemini' + (usedModel && usedModel !== model ? `（${usedModel}）` : '') : 'Claude' };
+}
+
+// ---------- チーム編成のスクショ ----------
+export interface TeamShot { members: { pokemon: string | null; level: number | null; nickname: string | null }[]; provider: string }
+function teamPrompt() {
+  return [
+    'これはスマホゲーム「ポケモンスリープ」のチーム（メンバー編成）の画面のスクリーンショットです。',
+    'チームに入っているポケモン（最大5匹）を、画面の左上から順に読み取り、JSONだけを返してください（説明文やコードブロックは不要）。',
+    '{"members":[{"pokemon":"ポケモンの種類の名前","level":数値またはnull,"nickname":"画面に出ている名前（ニックネーム）またはnull"}]}',
+    'ニックネームが付いていて種類名が書かれていないときは、絵を見てポケモンの種類を判断してください。わからないときはpokemonをnullにしてください。',
+    'pokemon は必ず次の候補の中から選んでください（進化前・進化後をまちがえないように）。',
+    'ポケモン：' + M.pokemon.map(x => x.name).join('、')
+  ].join('\n');
+}
+export async function readTeamShot(ai: AiSettings, b64: string, mime: string): Promise<TeamShot> {
+  const { out, provider } = await askVision(ai, teamPrompt(), b64, mime);
+  const list = Array.isArray(out.members) ? out.members as TeamShot['members'] : [];
+  return { members: list.slice(0, 5), provider };
 }

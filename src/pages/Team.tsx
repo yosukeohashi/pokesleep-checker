@@ -1,11 +1,12 @@
 // チーム編成・おすすめ編成・1週間の予測
-import { useMemo, useState } from 'react';
-import { M, XT, sortedEvPokemon, allBerries, eventOf, cookCap } from '../lib/master.ts';
+import { useMemo, useRef, useState } from 'react';
+import { M, E, XT, sortedEvPokemon, allBerries, eventOf, cookCap } from '../lib/master.ts';
 import { TYPE_SHORT, nf, nf1 } from '../lib/engine.ts';
 import { useStore, update, go, toast } from '../lib/store.ts';
-import { Card, Seg, Check, Note, Empty, Badge, Chip, Tiles, NumInput, Btn, SecTitle, TYPE_COLOR } from '../components/ui.tsx';
+import { Card, Seg, Check, Note, Empty, Badge, Chip, Tiles, NumInput, Btn, SecTitle, TYPE_COLOR, Modal } from '../components/ui.tsx';
 import { PokeAvatar, BerryIcon, ingIcon } from '../components/icons.tsx';
 import { HBar } from '../components/charts.tsx';
+import { shrinkImage, readTeamShot } from '../lib/ai.ts';
 import type { TeamMemberState } from '../lib/store.ts';
 import type { Goal, Member, TeamOpt, TeamResult } from '../lib/extras.ts';
 import type { SavedRecord } from '../lib/types.ts';
@@ -34,7 +35,7 @@ export default function Team() {
   return (
     <div className="page-grid">
       <AutoTeam opt={opt} R={R} records={records} />
-      <Card title="チーム編成" sub="5匹の1日の合計">
+      <Card title="チーム編成" sub="5匹の1日の合計" actions={<TeamShotButton />}>
         <div className="ctrl">
           <select value={team.field} onChange={e => update('team', { field: Number(e.target.value) })} aria-label="フィールド">{M.extra.islands.map((s, i) => <option key={s.name} value={i}>{s.name}</option>)}</select>
           <select value={team.mode} onChange={e => update('team', { mode: e.target.value })} aria-label="げんきの計算">{M.energyModes.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
@@ -206,4 +207,93 @@ function Week({ R }: { R: TeamResult }) {
       })()}
     </Card>
   );
+}
+
+// チーム編成の画面のスクショから、5匹とレベルを読み取ってチームに入れる
+interface ShotRow { pokemon: string; level: number; nickname: string; rec: string; how: string }
+function matchRecord(records: SavedRecord[], pokemon: string, level: number, nickname: string): [string, string] {
+  const same = records.filter(r => r.pokemon === pokemon);
+  if (!same.length) return ['', '保存した個体なし'];
+  const nick = nickname.trim();
+  const byNick = nick ? same.filter(r => r.memo && (r.memo.includes(nick) || nick.includes(r.memo))) : [];
+  if (byNick.length === 1) return [byNick[0].id, 'メモが一致'];
+  const pool = byNick.length ? byNick : same;
+  const byLv = pool.filter(r => Number(r.curLv) === level);
+  if (byLv.length === 1) return [byLv[0].id, 'レベルが一致'];
+  const best = (byLv.length ? byLv : pool).slice().sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))[0];
+  return [best.id, byLv.length ? 'レベルが一致（いちばん点数が高い個体）' : 'いちばん点数が高い個体'];
+}
+function TeamShotButton() {
+  const ai = useStore(s => s.settings.ai);
+  const records = useStore(s => s.records);
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState<ShotRow[] | null>(null);
+  const [info, setInfo] = useState('');
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    try {
+      const img = await shrinkImage(f);
+      const r = await readTeamShot(ai, img.b64, img.mime);
+      const list: ShotRow[] = r.members.filter(m => m.pokemon && E.pokeByName(m.pokemon)).map(m => {
+        const level = Math.max(1, Math.min(100, Number(m.level) || 50));
+        const [rec, how] = matchRecord(records, m.pokemon!, level, m.nickname || '');
+        return { pokemon: m.pokemon!, level, nickname: m.nickname || '', rec, how };
+      });
+      const skipped = r.members.length - list.length;
+      if (!list.length) throw new Error('ポケモンを読み取れませんでした。チーム編成の画面のスクショか確かめてください。');
+      setInfo(`読み取りました（${r.provider}）。${skipped ? `${skipped}匹は種類がわからなかったので入れていません。` : ''}`);
+      setRows(list);
+    } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  const apply = () => {
+    if (!rows) return;
+    const members = rows.map(r => ({ name: r.pokemon, lv: r.level, rec: r.rec }));
+    while (members.length < 5) members.push({ name: '', lv: 50, rec: '' });
+    update('team', { members });
+    setRows(null);
+    toast('読み取ったチームを入れました');
+  };
+  const edit = (i: number, p: Partial<ShotRow>) => setRows(rs => rs && rs.map((r, k) => k === i ? { ...r, ...p } : r));
+  return <>
+    <Btn small kind="soft" disabled={busy} onClick={() => ai.key ? file.current?.click() : toast('設定タブでAIのAPIキーを入れると使えます')}>{busy ? <><span className="spin" />読み取り中…</> : '📷 写真から入れる'}</Btn>
+    <input type="file" ref={file} accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile(f); }} />
+    {rows && (
+      <Modal title="読み取ったチーム" onClose={() => setRows(null)}>
+        <Note>{info} ちがうところは直してから「このチームにする」を押してください。</Note>
+        <div className="shot-team">
+          {rows.map((r, i) => {
+            const cands = records.filter(x => x.pokemon === r.pokemon);
+            return (
+              <div key={i} className="st-row">
+                <PokeAvatar p={E.pokeByName(r.pokemon)} size={34} />
+                <div className="st-body">
+                  <div className="st-h">
+                    <select value={r.pokemon} aria-label={`${i + 1}匹目のポケモン`} onChange={e => { const [rec, how] = matchRecord(records, e.target.value, r.level, r.nickname); edit(i, { pokemon: e.target.value, rec, how }); }}>
+                      {sortedEvPokemon().map(p => <option key={p.name}>{p.name}</option>)}
+                    </select>
+                    <span className="inline">Lv</span><NumInput value={r.level} min={1} max={100} width={64} label={`${i + 1}匹目のレベル`} onChange={v => edit(i, { level: v })} />
+                  </div>
+                  {r.nickname && <small className="muted">画面の名前：{r.nickname}</small>}
+                  <select value={r.rec} aria-label={`${i + 1}匹目に使う保存した個体`} onChange={e => edit(i, { rec: e.target.value, how: e.target.value ? '自分で選んだ' : '使わない' })}>
+                    <option value="">保存した個体を使わない（基準の個体で計算）</option>
+                    {cands.map(c => <option key={c.id} value={c.id}>{c.rank} {c.total === '' ? c.main : c.total}点・{c.nature}{c.memo ? '・' + c.memo : ''}{c.curLv !== '' && c.curLv !== undefined ? `・Lv${c.curLv}` : ''}</option>)}
+                  </select>
+                  <small className="muted">{r.how}</small>
+                </div>
+                <button type="button" className="gl-del" aria-label={`${i + 1}匹目を外す`} onClick={() => setRows(rs => rs && rs.filter((_, k) => k !== i))}>×</button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="btn-row">
+          <Btn kind="primary" onClick={apply}>このチームにする</Btn>
+          <Btn kind="ghost" onClick={() => setRows(null)}>やめる</Btn>
+        </div>
+        <p className="cap">フィールドと好きなきのみは画面に出ないので、今の設定のままです。</p>
+      </Modal>
+    )}
+  </>;
 }
