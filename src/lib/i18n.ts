@@ -4,7 +4,7 @@ import en from '../data/en.json';
 
 const EN_NAMES = en as Record<string, string>;
 const DICT: Record<string, string> = {
-  'ホーム': 'Home', '個体値': 'Checker', '図鑑': 'Pokédex', 'チーム': 'Team', '料理': 'Cooking', '育成': 'Growth', '手持ち': 'Box', 'フィールド': 'Field', '辞典': 'Guide', '設定': 'Settings', 'その他': 'More',
+  'ホーム': 'Home', '個体値': 'Checker', '図鑑': 'Pokédex', 'チーム': 'Team', '料理': 'Cooking', '育成': 'Growth', '手持ち': 'Box', 'アイテム': 'Items', 'フィールド': 'Field', '辞典': 'Guide', '設定': 'Settings', 'その他': 'More',
   'さがす': 'Search', 'ポケスリ個体値チェッカー': 'Pokémon Sleep IV Checker',
   '厳選の記録': 'Hunt history', '手持ちのまとめ': 'Box summary', '図鑑のうめ具合': 'Pokédex progress', 'チームの成果': 'Team output', 'カビゴン評価の目標': 'Snorlax rank goal',
   '目標': 'Goals', '育成の次の一手': 'Next growth step', 'アイテムの使い先': 'Best item use', '進化させたときの伸び': 'Evolution gains', '今週のフィールド向け': 'Best for this week',

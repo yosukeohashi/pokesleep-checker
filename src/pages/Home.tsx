@@ -268,7 +268,7 @@ export default function Home() {
     if (week.length) tips.push({ pri: 40, text: <>この7日で<b>{week.length}匹</b>判定・S以上<b>{week.filter(r => scoreOf(r) >= (M.ranks.find(x => x.rank === 'S')?.min ?? 70)).length}匹</b></> });
     const mon = monday();
     if (weeks.length && !weeks.some(w => w.date === mon) && new Date().getDay() === 1) tips.push({ pri: 70, text: <>先週の結果を<b>週の記録</b>に入れよう</> });
-    if (uses[0] && uses[0].pct >= 5) tips.push({ pri: 50, text: <><b>{uses[0].rec.pokemon}</b>に{KIND_LABEL[uses[0].kind]}で +{nf1(uses[0].pct)}%</>, go: () => open(uses[0].rec.id) });
+    if (uses[0] && uses[0].pct >= 5) tips.push({ pri: 50, text: <><b>{uses[0].rec.pokemon}</b>に{KIND_LABEL[uses[0].kind]}で +{nf1(uses[0].pct)}%{uses.length > 1 ? `（ほか${uses.length - 1}件）` : ''}</>, go: () => go('items') });
     if (!tips.length) tips.push({ pri: 0, text: <>今日も1匹、判定してみよう</>, go: () => go('checker') });
     return tips.sort((a, b) => b.pri - a.pri).slice(0, 3);
   }, [nextMs, goalRows, F, needWeek, reachIdx, records, weeks, uses]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -499,7 +499,7 @@ export default function Home() {
     reach: { sub: F ? `予測 ${rn[F.idx]}` : '' },
     goals: { sub: goals.length ? `${goalRows.filter(x => x.done).length}／${goals.length} 達成` : '' },
     grow: { sub: `かけら${nf(plan.budget)}で`, more: ['育成', () => go('grow')] },
-    items: { sub: 'ミント・たね', more: ['手持ち', () => go('box')] },
+    items: { sub: 'ミント・たね', more: ['アイテム', () => go('items')] },
     field: { sub: isl.name, more: ['フィールド', () => go('field')] },
     wanted: { sub: isl.name, more: ['図鑑', () => go('dex')] },
     weeks: { sub: weeks.length ? `${weeks.length}週` : '' },

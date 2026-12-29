@@ -32,6 +32,7 @@ export interface Settings {
   reach: number;
 }
 export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
+export interface SimPreset { id: string; nature: string; subs: string[]; seeds: number; evos: number }
 export interface ErrLog { t: number; msg: string; where: string }
 export interface ToastAct { label: string; run: () => void }
 export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
@@ -39,7 +40,7 @@ export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; toastAct: ToastAct | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null; simPreset: SimPreset | null;
   cloudState: { last: string; error: string; old?: boolean };
   kvUpd: Record<string, number>;
 }
@@ -88,6 +89,7 @@ const initial: AppState = {
   badges: {},            // 取った実績バッジ（ID → 取った時刻）
   errors: [],            // 起きたエラーの記録（この端末だけ）
   shared: null,          // 共有リンクで開いた個体
+  simPreset: null,       // アイテムのページから開いたときの「使ったら」の中身
   tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
   cloudState: { last: '', error: '' },
   kvUpd: {}

@@ -133,3 +133,27 @@ test('保存した個体を修正して上書き・アイテムを使ったら�
   expect(recs[0].nature).toBe('いじっぱり');
   expect(errors).toEqual([]);
 });
+
+test('アイテムのページ：一覧・ランクの変化・計画・ミントの集計・使った', async ({ page }) => {
+  const errors = errorsOf(page);
+  await judge(page, 'えるふーん', ['おてつだいスピードS', '食材確率アップS'], 'さみしがり');
+  await page.getByRole('button', { name: '保存する' }).click();
+  await judge(page, 'ばたふりー', ['スキル確率アップS'], 'いじっぱり');
+  await page.getByRole('button', { name: '保存する' }).click();
+  await page.goto('#items');
+  await expect(page.locator('.use-row').first()).toBeVisible();
+  await expect(page.locator('.use-row').first().locator('.use-rank')).toContainText('→', { timeout: 30_000 });
+  await page.locator('.seg button', { hasText: 'ミント' }).first().click();
+  await expect(page.locator('.use-k.mint').first()).toBeVisible();
+  await page.getByRole('button', { name: '計画を作る' }).click();
+  await expect(page.locator('.card', { hasText: '持っている数で計画' }).locator('.next-steps li').first()).toBeVisible();
+  await expect(page.locator('.dm-row').first()).toBeVisible();
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!).map((r: { nature: string }) => r.nature).join());
+  await page.locator('.use-row').first().getByRole('button', { name: '使った' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!).map((r: { nature: string }) => r.nature).join())).not.toBe(before);
+  // 行を押すとダッシュボードの「使ったら」がその中身で開く
+  await page.locator('.seg button', { hasText: 'すべて' }).first().click();
+  await page.locator('.use-main').first().click();
+  await expect(page.locator('#item-sim .sim-tbl')).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});

@@ -13,6 +13,7 @@ const Grow = lazy(() => import('./pages/Cook.tsx').then(m => ({ default: m.Grow 
 const Box = lazy(() => import('./pages/Box.tsx'));
 const Dict = lazy(() => import('./pages/Dict.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
+const Items = lazy(() => import('./pages/Items.tsx'));
 import Dashboard from './pages/Dashboard.tsx';
 import UpdateBar from './components/UpdateBar.tsx';
 import Palette from './components/Palette.tsx';
@@ -20,6 +21,7 @@ import Palette from './components/Palette.tsx';
 // ナビのアイコン（オリジナルの線画）
 const I: Record<string, ReactElement> = {
   home: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
+  items: <><path d="M12 3c3 3 5 5.5 5 9a5 5 0 0 1-10 0c0-3.5 2-6 5-9z" /><path d="M12 13v5" /></>,
   more: <><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></>,
   checker: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
   dex: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6M9 11h6M9 15h4" /></>,
@@ -33,7 +35,7 @@ const I: Record<string, ReactElement> = {
 };
 export const PAGES: [string, string, ComponentType][] = [
   ['home', 'ホーム', Home], ['checker', '個体値', Checker], ['dex', '図鑑', Dex], ['team', 'チーム', Team], ['cook', '料理', Cook], ['grow', '育成', Grow],
-  ['box', '手持ち', Box], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
+  ['box', '手持ち', Box], ['items', 'アイテム', Items], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
 ];
 
 // スマホの下のタブに出すページ（残りは「その他」）

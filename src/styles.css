@@ -814,6 +814,29 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .sim-tbl td small { color: var(--muted); font-weight: 600; display: block; font-size: 10.5px; }
 .edit-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
 .edit-btn { border: 0; background: transparent; cursor: pointer; font-size: 14px; padding: 2px 4px; }
+.items-ctrl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.use-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.use-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 14px; padding: 6px 8px 6px 6px; }
+.use-main { all: unset; cursor: pointer; flex: 1; min-width: 0; display: grid; grid-template-columns: 36px minmax(0, 1.4fr) minmax(0, 1.3fr) auto auto; align-items: center; gap: 8px; border-radius: 10px; padding: 2px; }
+.use-main:focus-visible { outline: 2px solid var(--brand); }
+.use-who, .use-what, .use-rank { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.use-who small, .use-what small, .use-rank small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.use-what .use-k { align-self: flex-start; }
+.use-rank { text-align: right; min-width: 92px; font-weight: 800; }
+.use-row .use-g small.good-t { color: var(--good); }
+@media (max-width: 640px) {
+  .use-main { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "av who g" "av what rk"; row-gap: 2px; }
+  .use-main > :nth-child(1) { grid-area: av; } .use-who { grid-area: who; } .use-what { grid-area: what; } .use-main .use-g { grid-area: g; } .use-rank { grid-area: rk; min-width: 0; }
+  .use-rank { flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 2px; }
+  .use-rank small { display: none; }
+}
+.inv { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 8px; }
+.inv label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.demand { display: flex; flex-direction: column; gap: 6px; }
+.dm-row { display: grid; grid-template-columns: 90px 44px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.dm-n { font-weight: 900; color: var(--brand); }
+.dm-who { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+.dm-who button { border: 0; background: transparent; padding: 0; cursor: pointer; }
 .cmp-tbl td.win { color: var(--good); font-weight: 800; }
 
 @media (prefers-reduced-motion: reduce) {

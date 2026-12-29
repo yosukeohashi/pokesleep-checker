@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { M, E, XT } from '../lib/master.ts';
 import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1, type JudgeResult } from '../lib/engine.ts';
-import { useStore, setState, addToTeam, openGrow, toast, replaceRecord } from '../lib/store.ts';
+import { useStore, setState, getState, addToTeam, openGrow, toast, replaceRecord } from '../lib/store.ts';
 import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg } from '../components/ui.tsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.tsx';
@@ -208,7 +208,16 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
   const [evos, setEvos] = useState(0);
   const [res, setRes] = useState<{ a: JudgeResult; b: JudgeResult } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); }, [rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // アイテムのページから開いたときは、その中身を選んだ状態にする
+    const pre = getState().simPreset;
+    if (pre && pre.id === rec.id) {
+      setNature(pre.nature); setSubs(([...pre.subs, '', '', '', '', '']).slice(0, 5));
+      setSeeds(Math.max(0, pre.seeds - (Number(rec.seeds) || 0))); setEvos(Math.max(0, pre.evos - (Number(rec.evos) || 0)));
+      setState({ simPreset: null });
+      setTimeout(() => document.getElementById('item-sim')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    } else { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); }
+  }, [rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const baseSeeds = Number(rec.seeds) || 0, baseEvos = b0 ? b0.evos : Number(rec.evos) || 0;
   const maxEvos = p && p.ev ? Math.max(0, p.ev.evos - baseEvos) : 0;
   const mod: SavedRecord = { ...rec, nature, subs, seeds: baseSeeds + seeds, evos: baseEvos + evos };
@@ -235,7 +244,7 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
   const reset = () => { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); };
   const save = () => { if (!res) return; replaceRecord(rec.id, res.b.record); toast('アイテムを使った内容で上書きしました'); reset(); };
   return (
-    <Card title="アイテムを使ったら" sub={`Lv${lv}で比べる`} wide>
+    <Card title="アイテムを使ったら" sub={`Lv${lv}で比べる`} wide id="item-sim">
       <div className="sim-ctrl">
         <Field label="ミント（性格）"><select value={nature} onChange={e => setNature(e.target.value)} aria-label="性格">{M.natures.map(n => <option key={n.name} value={n.name}>{n.name}{n.name === rec.nature ? '（今）' : ''}{n.up ? `　↑${STAT_SHORT[n.up as StatKey]}↓${STAT_SHORT[n.down as StatKey]}` : ''}</option>)}</select></Field>
         <Field label={`メインスキルのたね（スキルLv${e0.skillLv}→${e1.skillLv}）`}><Seg value={seeds} options={[0, 1, 2, 3].map(n => [n, n ? `+${n}個` : 'なし'] as const)} onChange={setSeeds} /></Field>
