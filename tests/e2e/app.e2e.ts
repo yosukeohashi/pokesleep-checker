@@ -29,7 +29,10 @@ test('判定・保存・ホーム・さがす・共有リンク', async ({ page 
   await page.goto('#home');
   await expect(page.locator('.kpi').first()).toContainText('1');
   await expect(page.locator('.today')).toBeVisible();
+  await expect(page.locator('.badge-c')).toHaveCount(0);
+  await page.getByRole('tab', { name: '記録' }).click();
   await expect(page.locator('.badge-c.got').first()).toBeVisible();
+  await page.getByRole('tab', { name: 'まとめ' }).click();
   // さがす
   await page.keyboard.press('Control+K');
   await page.locator('.pal input').fill('えるふ');

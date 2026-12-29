@@ -26,6 +26,13 @@ export const HOME_CARDS: [string, string][] = [
   ['field', '今週のフィールド向け'], ['wanted', '狙うべきポケモン'], ['weeks', '週の記録'], ['badges', '実績'], ['timeline', '手持ちの年表'], ['news', '新しく増えたポケモン'], ['recent', '最近の判定']
 ];
 const WIDE = new Set(['history']);
+// ホームを3つに分けて、1回に見るカードを少なくする
+export const HOME_SECS: { id: string; name: string; cards: string[] }[] = [
+  { id: 'sum', name: 'まとめ', cards: ['box', 'grow', 'items', 'evo', 'goals', 'recent'] },
+  { id: 'team', name: 'チーム', cards: ['team', 'reach', 'field', 'wanted', 'weeks'] },
+  { id: 'log', name: '記録', cards: ['history', 'collect', 'badges', 'timeline', 'news'] }
+];
+const SEC_KEY = 'pks2_homeSec';
 
 interface CardCtl { hidden: boolean; first: boolean; last: boolean; move: (d: number) => void; toggle: () => void }
 function Panel({ title, sub, more, onMore, children, wide, ctl }: { title: string; sub?: string; more?: string; onMore?: () => void; children: ReactNode; wide?: boolean; ctl?: CardCtl }) {
@@ -96,6 +103,8 @@ export default function Home() {
   const [syncing, setSyncing] = useState(false);
   const [edit, setEdit] = useState(false);
   const [report, setReport] = useState<string | null>(null);
+  const [sec, setSecRaw] = useState(() => { try { return localStorage.getItem(SEC_KEY) || 'sum'; } catch { return 'sum'; } });
+  const setSec = (id: string) => { setSecRaw(id); try { localStorage.setItem(SEC_KEY, id); } catch { /* 保存できなくても動く */ } };
   const open = (id: string) => setState({ dash: id });
 
   // ---------- 手持ちのまとめ ----------
@@ -363,7 +372,7 @@ export default function Home() {
         </ol> : <p className="muted">入れ替えやレベル上げで伸ばせる個体が見つかりませんでした。手持ちを増やすか、料理を見直してください。</p>}
         <p className="cap">伸びの大きい順。入れ替えは1匹ずつ、料理のエナジーは今のままとした目安です。</p>
       </>}
-    </> : <p className="muted">チームを組むと、目指すカビゴン評価まであとどれだけかと、やることを出します。</p>,
+    </> : false,
     goals: () => <>
       {goalRows.length > 0 ? (
         <ul className="goals">
@@ -508,7 +517,8 @@ export default function Home() {
     recent: { more: ['個体値', () => go('checker')] },
     collect: { sub: `${collect.have}／${collect.total}種`, more: ['図鑑', () => go('dex')] }
   };
-  const shown = order.filter(k => edit || !hidden.has(k));
+  const secCards = new Set(HOME_SECS.find(s => s.id === sec)?.cards || HOME_SECS[0].cards);
+  const shown = order.filter(k => edit || (!hidden.has(k) && secCards.has(k)));
 
   return (
     <div className="home">
@@ -527,8 +537,11 @@ export default function Home() {
         <Btn small kind={edit ? 'primary' : 'ghost'} onClick={() => setEdit(!edit)}>{t(edit ? '編集を終える' : 'ホームを編集')}</Btn>
         {edit && <Btn small kind="ghost" onClick={() => update('settings', { home: { order: [], hidden: [] } })}>{t('初期の並びにもどす')}</Btn>}
       </div>
+      {!edit && <div className="home-secs" role="tablist" aria-label="ホームの表示">
+        {HOME_SECS.map(s => <button key={s.id} type="button" role="tab" aria-selected={sec === s.id} className={sec === s.id ? 'on' : ''} onClick={() => setSec(s.id)}>{t(s.name)}</button>)}
+      </div>}
       {edit && <Note>↑↓でカードの順番を変え、「隠す」で表示しないようにできます。この端末に保存されます。</Note>}
-      <div className="home-grid">
+      <div className={`home-grid sec-${edit ? 'all' : sec}`}>
         {shown.map((k, i) => {
           const title = t(HOME_CARDS.find(c => c[0] === k)![1]);
           const body = cards[k]();
