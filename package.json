@@ -11,16 +11,20 @@
     "data": "node scripts/build-master.mjs",
     "sync": "node scripts/sync-neroli.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "axe-core": "^4.14.1",
     "oxc-transform-react": "^0.164.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",

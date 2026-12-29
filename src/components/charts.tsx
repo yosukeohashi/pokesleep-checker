@@ -266,7 +266,7 @@ export function BarList({ rows, max, color }: { rows: BarRow[]; max?: number; co
   return (
     <div className="barlist">
       {rows.map((r, i) => (
-        <div key={i} className={`bl ${r.me ? 'me' : ''}`} onClick={r.onClick} role={r.onClick ? 'button' : undefined} tabIndex={r.onClick ? 0 : undefined}>
+        <div key={i} className={`bl ${r.me ? 'me' : ''}`} onClick={r.onClick} role={r.onClick ? 'button' : undefined} tabIndex={r.onClick ? 0 : undefined} onKeyDown={r.onClick ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); r.onClick!(); } }) : undefined}>
           <span className="nm">{r.label}</span>
           <span className="tr"><span style={{ width: `${(r.v / mx * 100).toFixed(1)}%`, background: r.color || color }} /></span>
           <b>{r.text}</b>

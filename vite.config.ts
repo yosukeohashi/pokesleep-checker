@@ -38,6 +38,8 @@ export default defineConfig({
     })
   ],
   base: './',
+  // ビルドした日（＝毎日の自動確認でデータを確かめた日）
+  define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) },
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 }
 });

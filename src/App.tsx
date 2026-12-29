@@ -1,13 +1,18 @@
-import { useEffect, useState, type ComponentType, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactElement } from 'react';
 import { useStore, go, update } from './lib/store.ts';
 import Home from './pages/Home.tsx';
 import Checker from './pages/Checker.tsx';
-import Dex, { Field } from './pages/Dex.tsx';
 import Team from './pages/Team.tsx';
-import Cook, { Grow } from './pages/Cook.tsx';
-import Box from './pages/Box.tsx';
-import Dict from './pages/Dict.tsx';
-import Settings from './pages/Settings.tsx';
+import ErrorBoundary from './components/ErrorBoundary.tsx';
+import { useT } from './lib/i18n.ts';
+// あまり開かないページは、開いたときに読み込む（最初の表示を速くする）
+const Dex = lazy(() => import('./pages/Dex.tsx'));
+const Field = lazy(() => import('./pages/Dex.tsx').then(m => ({ default: m.Field })));
+const Cook = lazy(() => import('./pages/Cook.tsx'));
+const Grow = lazy(() => import('./pages/Cook.tsx').then(m => ({ default: m.Grow })));
+const Box = lazy(() => import('./pages/Box.tsx'));
+const Dict = lazy(() => import('./pages/Dict.tsx'));
+const Settings = lazy(() => import('./pages/Settings.tsx'));
 import Dashboard from './pages/Dashboard.tsx';
 import UpdateBar from './components/UpdateBar.tsx';
 import Palette from './components/Palette.tsx';
@@ -61,7 +66,9 @@ export default function App() {
   const version = useStore(s => s.version);
   const theme = useTheme();
   const cur = PAGES.find(p => p[0] === page) || PAGES[0];
+  const { t, lang } = useT();
   const [sheet, setSheet] = useState(false);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const [pal, setPal] = useState(false);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal(v => !v); } };
@@ -77,36 +84,36 @@ export default function App() {
       <header className="topbar">
         <div className="brand" onClick={() => go('home')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('home'); }}>
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
-          <span><b>ポケスリ個体値チェッカー</b><small>{cur[1]}</small></span>
+          <span><b>{t('ポケスリ個体値チェッカー')}</b><small>{t(cur[1])}</small></span>
         </div>
-        <button type="button" className="search-btn" onClick={() => setPal(true)} aria-label="さがす（⌘K）">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>さがす</span><kbd>⌘K</kbd>
+        <button type="button" className="search-btn" onClick={() => setPal(true)} aria-label={t('さがす')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>{t('さがす')}</span><kbd aria-hidden="true">⌘K</kbd>
         </button>
         <button type="button" className="icon-btn" onClick={() => update('settings', { theme: nextTheme })} aria-label={`配色：${{ auto: '自動', dark: 'ダーク', light: 'ライト' }[theme]}（押すと切りかえ）`} title="配色を切りかえ">
           {theme === 'dark' ? '🌙' : theme === 'light' ? '☀️' : '🌓'}
         </button>
       </header>
       <nav className="nav" aria-label="ページ">
-        <button type="button" className="search-btn in-nav" onClick={() => setPal(true)} aria-label="さがす（⌘K）">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>さがす</span><kbd>⌘K</kbd>
+        <button type="button" className="search-btn in-nav" onClick={() => setPal(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>{t('さがす')}</span><kbd aria-hidden="true">⌘K</kbd>
         </button>
         {PAGES.map(([k, label]) => (
           <button type="button" key={k} className={k === page ? 'on' : ''} aria-current={k === page ? 'page' : undefined} onClick={() => go(k)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{label}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{t(label)}</span>
           </button>
         ))}
       </nav>
       <main className={`main page-${page}`} key={version}>
-        <Page />
+        <ErrorBoundary key={cur[0]} name={cur[0]}><Suspense fallback={<div className="page-loading"><span className="spin" />読み込み中…</div>}><Page /></Suspense></ErrorBoundary>
       </main>
       <nav className="tabbar" aria-label="ページ（スマホ）">
         {TABBAR.map(k => { const p = PAGES.find(x => x[0] === k)!; return (
           <button type="button" key={k} className={k === page ? 'on' : ''} aria-current={k === page ? 'page' : undefined} onClick={() => goSheet(k)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{p[1]}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{t(p[1])}</span>
           </button>
         ); })}
         <button type="button" className={!inTab ? 'on' : ''} aria-expanded={sheet} onClick={() => setSheet(!sheet)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">{I.more}</svg><span>{inTab ? 'その他' : cur[1]}</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{I.more}</svg><span>{t(inTab ? 'その他' : cur[1])}</span>
         </button>
       </nav>
       {sheet && (
@@ -114,13 +121,13 @@ export default function App() {
           <div className="sheet" role="menu" onClick={e => e.stopPropagation()}>
             {PAGES.filter(p => !TABBAR.includes(p[0])).map(([k, label]) => (
               <button type="button" role="menuitem" key={k} className={k === page ? 'on' : ''} onClick={() => goSheet(k)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{label}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{t(label)}</span>
               </button>
             ))}
           </div>
         </div>
       )}
-      {shared ? <Dashboard shared={shared} /> : dash && <Dashboard id={dash} />}
+      <ErrorBoundary key={'d' + (dash || '') + (shared ? 's' : '')} name="dashboard">{shared ? <Dashboard shared={shared} /> : dash && <Dashboard id={dash} />}</ErrorBoundary>
       {toastMsg && <div className={`toast ${toastAct ? 'has-act' : ''}`} role="status">{toastMsg}{toastAct && <button type="button" onClick={() => toastAct.run()}>{toastAct.label}</button>}</div>}
       <UpdateBar />
       {pal && <Palette pages={PAGES.map(p => [p[0], p[1]] as [string, string])} onClose={() => setPal(false)} />}

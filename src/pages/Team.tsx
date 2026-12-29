@@ -57,7 +57,7 @@ export default function Team() {
                 <select value={m.name} onChange={e => setMember(i, { name: e.target.value, rec: '' })} aria-label={`${i + 1}匹目のポケモン`}>
                   <option value="">（空き）</option>{pokes.map(p => <option key={p.name}>{p.name}</option>)}
                 </select>
-                <NumInput value={m.lv} min={1} max={100} width={70} onChange={v => setMember(i, { lv: v })} />
+                <NumInput value={m.lv} min={1} max={100} width={70} label={`${i + 1}匹目のレベル`} onChange={v => setMember(i, { lv: v })} />
               </div>
               {m.name && (
                 <select value={m.rec} onChange={e => { const r = records.find(x => x.id === e.target.value); setMember(i, { rec: e.target.value, lv: r && Number(r.curLv) ? Number(r.curLv) : m.lv }); }} aria-label="個体">
@@ -132,7 +132,7 @@ function AutoTeam({ opt, R: cur, records }: { opt: TeamOpt; R: TeamResult; recor
       {A.goal === 'recipe' && <select value={A.recipe} onChange={e => set({ recipe: e.target.value })} aria-label="料理"><option value="">料理を選ぶ</option>{M.extra.recipes.slice().sort((a, b) => b.value - a.value).map(r => <option key={r.name}>{r.name}</option>)}</select>}
       <div className="lbl">使う個体の状態</div>
       <div className="ctrl">{M.extra.recordStatus.map(k => <Check key={k} checked={A.status.includes(k)} onChange={v => set({ status: v ? A.status.concat([k]) : A.status.filter(x => x !== k) })}>{k}</Check>)}</div>
-      <div className="ctrl"><span className="inline">レベル未入力の個体はLv</span><NumInput value={A.defLv} min={1} max={100} width={64} onChange={v => set({ defLv: v })} /><span className="inline">で計算</span></div>
+      <div className="ctrl"><span className="inline">レベル未入力の個体はLv</span><NumInput value={A.defLv} min={1} max={100} width={64} label="レベル未入力の個体のレベル" onChange={v => set({ defLv: v })} /><span className="inline">で計算</span></div>
       <Btn kind="primary" onClick={run} disabled={busy}>{busy ? '計算中…' : 'おすすめ編成を探す'}</Btn>
       {!res && <Note>対象の個体：{cands.length}匹（{A.status.join('・') || 'なし'}）</Note>}
       {res === 'none' && <Empty>対象の個体がありません。個体値チェッカーで判定して保存するか、状態のチェックを増やしてください。</Empty>}

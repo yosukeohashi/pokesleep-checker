@@ -34,6 +34,10 @@ jobs:
           fi
       - run: npm test
       - run: npm run build
+      - name: 画面の操作テスト（こわれていたら公開しない）
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

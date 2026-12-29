@@ -34,8 +34,8 @@ export default function Cook() {
       <Card title="料理計算機" sub="必要な食材とエナジー" wide>
         <Seg value={C.type} onChange={v => set({ type: v })} options={[['', 'すべて'] as const, ...M.extra.recipeTypes.map(t => [t, t] as const)]} />
         <div className="ctrl">
-          <span className="inline">なべ</span><NumInput value={C.pot} min={1} max={300} width={70} onChange={v => set({ pot: v })} />
-          <span className="inline">レシピLv</span><NumInput value={C.lv} min={1} max={M.extra.recipeBonus.length} width={64} onChange={v => set({ lv: v })} />
+          <span className="inline">なべ</span><NumInput value={C.pot} min={1} max={300} width={70} label="なべの大きさ" onChange={v => set({ pot: v })} />
+          <span className="inline">レシピLv</span><NumInput value={C.lv} min={1} max={M.extra.recipeBonus.length} width={64} label="レシピのレベル" onChange={v => set({ lv: v })} />
           <Check checked={C.camp} onChange={v => set({ camp: v })}>いいキャンプチケット</Check>
         </div>
         <div className="ctrl">
@@ -47,7 +47,7 @@ export default function Cook() {
           <div className="stock-grid">
             {ING_ORDER().map(n => (
               <label key={n}><span>{ingIcon(n)} {n}</span>
-                <NumInput value={C.stock[n] || ''} min={0} allowEmpty onChange={v => { const st = Object.assign({}, C.stock); if (v) st[n] = v; else delete st[n]; set({ stock: st }); }} />
+                <NumInput value={C.stock[n] || ''} min={0} allowEmpty label={`${n}の数`} onChange={v => { const st = Object.assign({}, C.stock); if (v) st[n] = v; else delete st[n]; set({ stock: st }); }} />
               </label>
             ))}
           </div>
@@ -138,9 +138,9 @@ function Plan() {
   const gainMax = res && res.steps ? Math.max(...res.steps.map(s => s.gain), 1) : 1;
   return (
     <Card title="育成の優先順位" sub="手持ち×ゆめのかけら">
-      <div className="ctrl"><span className="inline">使えるゆめのかけら</span><NumInput value={P.budget} min={0} width={120} onChange={v => set({ budget: v })} /></div>
+      <div className="ctrl"><span className="inline">使えるゆめのかけら</span><NumInput value={P.budget} min={0} width={120} label="使えるゆめのかけら" onChange={v => set({ budget: v })} /></div>
       <div className="ctrl">{M.extra.recordStatus.map(k => <Check key={k} checked={P.status.includes(k)} onChange={v => set({ status: v ? P.status.concat([k]) : P.status.filter(x => x !== k) })}>{k}</Check>)}</div>
-      <div className="ctrl"><span className="inline">レベル未入力の個体はLv</span><NumInput value={P.defLv} min={1} max={65} width={60} onChange={v => set({ defLv: v })} /><span className="inline">とする</span></div>
+      <div className="ctrl"><span className="inline">レベル未入力の個体はLv</span><NumInput value={P.defLv} min={1} max={65} width={60} label="レベル未入力の個体のレベル" onChange={v => set({ defLv: v })} /><span className="inline">とする</span></div>
       <Btn kind="primary" disabled={busy} onClick={() => { setBusy(true); setTimeout(() => { try { setRes(XT.planGrowth(records, P)); } finally { setBusy(false); } }, 30); }}>{busy ? '計算中…' : '育てる順番を提案する'}</Btn>
       {res && (!res.n ? <Empty>対象の個体がありません。手持ちタブで状態とレベルを設定してください。</Empty>
         : !res.steps.length ? <Empty>このゆめのかけらで上げられるレベルがありません</Empty> : (

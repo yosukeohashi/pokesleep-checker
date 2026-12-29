@@ -26,23 +26,24 @@ export interface Settings {
   week: { cat: string; great: boolean; stock: boolean };
   ai: { provider: 'gemini' | 'claude'; key: string; model: string };
   cloud: { url: string; key: string };
-  big: boolean; oneHand: boolean;
+  big: boolean; oneHand: boolean; lang: 'ja' | 'en';
   home: { order: string[]; hidden: string[] };
   reach: number;
 }
 export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
+export interface ErrLog { t: number; msg: string; where: string }
 export interface ToastAct { label: string; run: () => void }
 export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
 export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; toastAct: ToastAct | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; shared: SavedRecord | null;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null;
   cloudState: { last: string; error: string; old?: boolean };
   kvUpd: Record<string, number>;
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd' | 'badges' | 'errors';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd', 'badges', 'errors'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -76,13 +77,15 @@ const initial: AppState = {
     week: { cat: 'auto', great: true, stock: false },
     ai: { provider: 'gemini', key: '', model: '' },
     cloud: { url: '', key: '' },
-    big: false, oneHand: false,
+    big: false, oneHand: false, lang: 'ja',
     home: { order: [], hidden: [] },
     reach: -1
   },
   synced: { added: [], lastSync: '' },
   goals: [],             // 目標（ポケモンと目指すランク）
   weeks: [],             // カビゴン評価の週の記録
+  badges: {},            // 取った実績バッジ（ID → 取った時刻）
+  errors: [],            // 起きたエラーの記録（この端末だけ）
   shared: null,          // 共有リンクで開いた個体
   tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
   cloudState: { last: '', error: '' },

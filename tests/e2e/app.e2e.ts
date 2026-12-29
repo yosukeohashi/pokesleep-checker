@@ -1,0 +1,76 @@
+// 主な使い方を、スマホとパソコンの画面幅で通しで確かめる
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const axeSrc = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const errorsOf = (page: Page) => { const list: string[] = []; page.on('pageerror', e => list.push(e.message)); return list; };
+
+async function judge(page: Page, kana: string, subs: string[], nature: string) {
+  await page.goto('#checker');
+  await page.locator('#cardPoke input[type=search]').fill(kana);
+  for (const s of subs) await page.locator('.sub-chips .subchip', { hasText: s }).first().click();
+  await page.locator('.nature-grid button', { hasText: nature }).click();
+  await page.locator('#checkBtn').click();
+  await expect(page.locator('#result .rank-big')).toBeVisible({ timeout: 20_000 });
+}
+
+test('判定・保存・ホーム・さがす・共有リンク', async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto('./');
+  await expect(page.locator('.home')).toBeVisible();
+  await judge(page, 'えるふーん', ['食材確率アップM', 'おてつだいスピードM', 'おてつだいボーナス'], 'ひかえめ');
+  await expect(page.locator('#result')).toContainText('総合');
+  await expect(page.locator('#result .keep')).toContainText('はじめての1匹');
+  await page.locator('.res-tabs [role=tab]', { hasText: '期待値' }).click();
+  await page.locator('#result .explain summary').click();
+  await expect(page.locator('#result .ex-list li')).toHaveCount(8);
+  await page.getByRole('button', { name: '保存する' }).click();
+  await page.goto('#home');
+  await expect(page.locator('.kpi').first()).toContainText('1');
+  await expect(page.locator('.today')).toBeVisible();
+  await expect(page.locator('.badge-c.got').first()).toBeVisible();
+  // さがす
+  await page.keyboard.press('Control+K');
+  await page.locator('.pal input').fill('えるふ');
+  await expect(page.locator('.pal-list button').first()).toContainText('エルフーン');
+  await page.keyboard.press('Escape');
+  // 共有リンク
+  const hash = await page.evaluate(() => { const r = JSON.parse(localStorage.getItem('pks2_records')!)[0]; const b = new TextEncoder().encode(JSON.stringify(r)); let s = ''; b.forEach(x => { s += String.fromCharCode(x); }); return '#share=' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); });
+  await page.evaluate(h => { location.hash = h; }, hash);
+  await expect(page.locator('.dash-bar')).toContainText('見せてもらった個体');
+  expect(errors).toEqual([]);
+});
+
+test('全ページが開ける・削除して元に戻せる', async ({ page }) => {
+  const errors = errorsOf(page);
+  await judge(page, 'ばたふりー', ['スキル確率アップM'], 'さみしがり');
+  await page.getByRole('button', { name: '保存する' }).click();
+  for (const h of ['dex', 'team', 'cook', 'grow', 'box', 'field', 'dict', 'config', 'home']) {
+    await page.goto('#' + h);
+    await expect(page.locator('main.main')).not.toContainText('この画面で問題が起きました');
+  }
+  await page.goto('#checker');
+  await page.locator('button.del').first().click();
+  await page.locator('.del-ask .btn.danger').click();
+  await page.locator('.toast button').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!).length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('使いやすさの点検（axe：重大・深刻なし）', async ({ page }) => {
+  await judge(page, 'えるふーん', ['食材確率アップM'], 'ひかえめ');
+  await page.getByRole('button', { name: '保存する' }).click();
+  const found: string[] = [];
+  for (const h of ['home', 'checker', 'team', 'config', 'dex', 'box', 'cook', 'grow', 'field', 'dict']) {
+    await page.goto('#' + h);
+    await page.waitForTimeout(400);
+    await page.addScriptTag({ content: axeSrc });
+    const res = await page.evaluate(async () => {
+      const r = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> } }).axe.run({ resultTypes: ['violations'], rules: { 'color-contrast': { enabled: false } } });
+      return r.violations.filter(v => v.impact === 'critical' || v.impact === 'serious').map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`);
+    });
+    found.push(...res.map(x => '#' + h + ' ' + x));
+  }
+  expect(found).toEqual([]);
+});

@@ -1,5 +1,5 @@
 // 個体ダッシュボード：保存した個体を図やグラフでくわしく表示する
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { M, E, XT } from '../lib/master.ts';
 import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
 import { useStore, setState, addToTeam, openGrow, toast } from '../lib/store.ts';
@@ -9,6 +9,7 @@ import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from
 import { scoreOf } from './SavedList.tsx';
 import { loadRecordToChecker } from './Checker.tsx';
 import { shareUrl } from '../lib/insights.ts';
+import Explain from '../components/Explain.tsx';
 import type { GrowthRow } from '../components/charts.tsx';
 import type { EvResult, SavedRecord, StatKey } from '../lib/types.ts';
 
@@ -72,6 +73,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
       <div className="dash-bar"><button type="button" className="btn sm ghost" onClick={close}>← もどる</button><b>{shared ? '見せてもらった個体' : '個体ダッシュボード'}</b><span /></div>
       <div className="dash-in">
         {shared && <div className="callout wide-note">リンクで見せてもらった個体です。{owned ? 'すでに手持ちにあります。' : '「手持ちに保存」で自分の手持ちに入れられます。'}</div>}
+        {shared && <CompareMine rec={shared} />}
         <Card className="ds-hero">
           <div className="ds-head">
             <PokeAvatar p={p} size={64} />
@@ -121,6 +123,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
             { label: 'おてつだい', value: `${nf1(e.helpsDay + e.helpsNight)}回`, sub: '1日' },
             { label: '最大所持数', value: `${e.carry}個`, sub: e.nightSneak > 0.05 ? '夜にあふれる' : 'あふれない' }
           ]} />
+          <Explain e={e} level={lv} />
           {ings.length > 0 && <><SecTitle>1日に集まる食材</SecTitle><BarList color="var(--ing)" rows={ings.map(k => ({ label: <>{ingIcon(k)} {k}</>, v: e.ingBreak[k], text: nf1(e.ingBreak[k]) + '個' }))} /></>}
         </Card>
 
@@ -163,3 +166,29 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
     </div>
   );
 }
+
+// 比べっこ：見せてもらった個体と、自分の同じポケモンのベストを並べる
+function CompareMine({ rec }: { rec: SavedRecord }) {
+  const records = useStore(s => s.records);
+  const mine = records.filter(r => r.pokemon === rec.pokemon && r.id !== rec.id).sort((a, b) => sc(b) - sc(a))[0];
+  if (!mine) return <div className="callout wide-note">自分の手持ちには{rec.pokemon}がいません。</div>;
+  const en = (r: SavedRecord) => { const m = XT.memberCalc({ name: r.pokemon, lv: 50, rec: r }, 0, new Set(), 'solo'); return m ? m.e.berryE + m.e.ingE + m.e.skillE : 0; };
+  const a = en(rec), b = en(mine);
+  const rows: [string, ReactNode, ReactNode, number][] = [
+    ['総合点', `${sc(rec)}点`, `${sc(mine)}点`, sc(rec) - sc(mine)],
+    ['ランク', rec.rank, mine.rank, 0],
+    ['1日のエナジー（Lv50）', nf(a), nf(b), a - b],
+    ['性格', rec.nature, mine.nature, 0],
+    ['サブスキル', (rec.subs || []).filter(Boolean).join('／') || '－', (mine.subs || []).filter(Boolean).join('／') || '－', 0]
+  ];
+  return (
+    <Card wide title="自分のベストと比べる" sub={mine.memo || ''}>
+      <div className="tbl-wrap"><table className="tbl cmp-tbl">
+        <thead><tr><th /><th>見せてもらった個体</th><th>自分のベスト</th></tr></thead>
+        <tbody>{rows.map(([k, x, y, d]) => <tr key={k}><th>{k}</th><td className={d > 0 ? 'win' : ''}>{x}</td><td className={d < 0 ? 'win' : ''}>{y}</td></tr>)}</tbody>
+      </table></div>
+      <p className="cap">{sc(rec) > sc(mine) ? `見せてもらった個体のほうが${r1(sc(rec) - sc(mine))}点高いです。` : sc(rec) < sc(mine) ? `自分のベストのほうが${r1(sc(mine) - sc(rec))}点高いです。` : '同じ点数です。'}1日のエナジーは補正なし・Lv50でくらべています。</p>
+    </Card>
+  );
+}
+const sc = (r: SavedRecord) => Number(r.total === '' ? r.main : r.total) || 0;

@@ -90,16 +90,16 @@ export function Field({ label, children, hint, grow }: Kids & { label: ReactNode
 }
 
 // 数値の入力（入力中は文字のまま持ち、確定した数値を onChange に渡す）
-type NumBase = { value: number | '' | null | undefined; min?: number; max?: number; step?: number; placeholder?: string; width?: number };
+type NumBase = { value: number | '' | null | undefined; min?: number; max?: number; step?: number; placeholder?: string; width?: number; label?: string };
 type NumProps = NumBase & ({ allowEmpty: true; onChange: (v: number | '') => void } | { allowEmpty?: false; onChange: (v: number) => void });
 export function NumInput(props: NumProps) {
-  const { value, min, max, step, placeholder, width, allowEmpty } = props;
+  const { value, min, max, step, placeholder, width, allowEmpty, label } = props;
   const onChange = props.onChange as (v: number | '') => void;
   const [txt, setTxt] = useState(value === '' || value === null || value === undefined ? '' : String(value));
   const last = useRef(value);
   useEffect(() => { if (value !== last.current) { last.current = value; setTxt(value === '' || value === null || value === undefined ? '' : String(value)); } }, [value]);
   return (
-    <input type="number" inputMode={step && step < 1 ? 'decimal' : 'numeric'} value={txt} min={min} max={max} step={step} placeholder={placeholder}
+    <input type="number" inputMode={step && step < 1 ? 'decimal' : 'numeric'} value={txt} min={min} max={max} step={step} placeholder={placeholder} aria-label={label}
       style={width ? { width } : undefined}
       onChange={e => {
         const t = e.target.value;

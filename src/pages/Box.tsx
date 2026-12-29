@@ -66,7 +66,7 @@ export default function Box() {
                   <div className="sub">{r.ing30 && `食材 ${r.ing30}${r.ing60 ? '／' + r.ing60 : ''}・`}{r.topPct !== '' && r.topPct !== undefined && `上位${fmtTop(r.topPct)}・`}{r.date}{(r.tags || []).length > 0 && '・' + (r.tags || []).join(' ')}</div>
                   <div className="rec-edit">
                     <select value={r.status || '候補'} onChange={e => { updateRecord(r.id, { status: e.target.value }); toast('更新しました'); }} aria-label="状態">{st.map(k => <option key={k}>{k}</option>)}</select>
-                    <span className="inline">Lv</span><NumInput value={r.curLv === undefined ? '' : r.curLv} min={1} max={100} allowEmpty width={70} placeholder="Lv" onChange={v => updateRecord(r.id, { curLv: v })} />
+                    <span className="inline">Lv</span><NumInput value={r.curLv === undefined ? '' : r.curLv} min={1} max={100} allowEmpty width={70} label={`${r.pokemon}のいまのレベル`} placeholder="Lv" onChange={v => updateRecord(r.id, { curLv: v })} />
                     <Check checked={B.cmp.includes(r.id)} onChange={v => { let c = B.cmp.filter(x => x !== r.id); if (v) { c = c.concat([r.id]); if (c.length > 2) c = c.slice(-2); } setB({ cmp: c }); }}>比較</Check>
                   </div>
                   <div className="btn-line">
@@ -110,7 +110,7 @@ function Compare2() {
   return (
     <div className="compare2">
       <SecTitle right={<Btn small kind="ghost" onClick={() => update('box', { cmp: [] })}>比較をやめる</Btn>}>2体の比較</SecTitle>
-      <div className="ctrl"><span className="inline">Lv</span><NumInput value={lv} min={1} max={100} width={64} onChange={v => update('box', { cmpLv: v })} /><span className="inline">で計算</span></div>
+      <div className="ctrl"><span className="inline">Lv</span><NumInput value={lv} min={1} max={100} width={64} label="比べるレベル" onChange={v => update('box', { cmpLv: v })} /><span className="inline">で計算</span></div>
       <div className="tbl-wrap"><table className="tbl">
         <thead><tr><th />{recs.map(r => <th key={r.id}>{r.pokemon}{r.memo && <><br /><small>{r.memo}</small></>}</th>)}</tr></thead>
         <tbody>

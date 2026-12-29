@@ -37,9 +37,8 @@ export default function SavedList({ pk }: { pk: Pokemon | null }) {
       {!list.length ? <Empty>{scope === 'this' && !pk ? 'ポケモンを選ぶと保存した個体が表示されます' : (base.length ? 'このタグの個体はありません' : 'まだ保存した個体はありません')}</Empty> : (
         <div className="recs">
           {list.map(r => (
-            <div key={r.id} className="rec" role="button" tabIndex={0}
-              onClick={e => { if (!(e.target as HTMLElement).closest('button,input')) setState({ dash: r.id }); }}
-              onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) setState({ dash: r.id }); }}>
+            <div key={r.id} className="rec"
+              onClick={e => { if (!(e.target as HTMLElement).closest('button,input')) setState({ dash: r.id }); }}>
               <div className="r" style={{ color: RANK_COLOR[r.rank] }}>{r.rank}</div>
               <div className="body">
                 <div className="t">{r.pokemon}{r.inputName && <small>（{r.inputName}）</small>}{r.memo && `｜${r.memo}`}
@@ -60,6 +59,7 @@ export default function SavedList({ pk }: { pk: Pokemon | null }) {
                   <div className="tags">{(r.tags || []).map(t => <span key={t}>{t}</span>)}<button type="button" className="tag-btn" onClick={() => setEditing(r.id)}>{(r.tags || []).length ? '編集' : '＋タグ'}</button></div>
                 )}
               </div>
+              <button type="button" className="open-btn" aria-label={`${r.pokemon}のダッシュボードを開く`} onClick={() => setState({ dash: r.id })}>›</button>
               {delAsk === r.id
                 ? <div className="del-ask"><button type="button" className="btn sm danger" onClick={() => { deleteRecord(r.id); setDelAsk(null); }}>削除</button><button type="button" className="btn sm ghost" onClick={() => setDelAsk(null)}>やめる</button></div>
                 : <button type="button" className="del" title="削除" aria-label="削除" onClick={() => setDelAsk(r.id)}>✕</button>}

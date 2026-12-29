@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, E, judgePokemon, toKatakana } from '../lib/master.ts';
 import { STAT_KEYS, STAT_LABEL, STAT_SHORT, TYPE_LABEL, TYPE_SHORT, RANK_JP, RANK_COLOR, fmtTime, fmtTop, type JudgeResult } from '../lib/engine.ts';
 import { keepAdvice, type KeepAdvice } from '../lib/insights.ts';
+import { buzz } from '../lib/feel.ts';
 import { useStore, setCk, setState, getState, toast, defaultChecker, go, saveRecord, type CheckerState } from '../lib/store.ts';
 import type { Ctx, IngAmount, Pokemon, SavedRecord, Specialty, StatKey } from '../lib/types.ts';
 import { runJudge } from '../lib/judgeClient.ts';
@@ -90,6 +91,7 @@ export default function Checker() {
       const ctx = buildCtx(ck);
       const r = await runJudge(ctx);
       setState({ judged: { r, ctx, sig } });
+      buzz(r.rankObj.rank === 'EX' || r.rankObj.rank === 'SS' ? [15, 60, 15, 60, 30] : 12);
       setTimeout(() => resultRef.current && resultRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     } catch (e) {
       setErr('判定中にエラーが発生しました：' + (e instanceof Error ? e.message : String(e)));
@@ -326,7 +328,17 @@ function IngCard({ ck }: CkProps) {
   );
 }
 
+// 保存した個体でよく出てくるもの（入力の近道）
+function useFrequent(pick: (r: SavedRecord) => (string | null | undefined)[], n: number) {
+  const records = useStore(s => s.records);
+  return useMemo(() => {
+    const c: Record<string, number> = {};
+    records.forEach(r => pick(r).forEach(x => { if (x) c[x] = (c[x] || 0) + 1; }));
+    return Object.entries(c).filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
+  }, [records]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 function SubCard({ ck }: { ck: CheckerState }) {
+  const quickSubs = useFrequent(r => r.subs || [], 8);
   const lv = parseInt(ck.curLv, 10);
   const tapSlot = (i: number) => {
     if (ck.subs[i]) { const subs = ck.subs.slice(); subs[i] = null; setCk({ subs, activeSlot: i }); }
@@ -358,6 +370,7 @@ function SubCard({ ck }: { ck: CheckerState }) {
           );
         })}
       </div>
+      {quickSubs.length > 0 && <div className="quick-row"><span className="grp">よく使う</span>{quickSubs.map(nm => { const sb = E.subByName(nm); return <button type="button" key={nm} className={`subchip quick ${sb ? sb.rank : ''}`} disabled={ck.subs.includes(nm)} onClick={() => tapChip(nm)}>{nm}</button>; })}</div>}
       <div className="sub-chips">
         {(['gold', 'blue', 'white'] as const).map(r => (
           <div key={r} className="sub-group">
@@ -374,12 +387,14 @@ function SubCard({ ck }: { ck: CheckerState }) {
 }
 
 function NatureCard({ ck, et }: { ck: CheckerState; et: Specialty | '' }) {
+  const quickNat = useFrequent(r => [r.nature], 6);
   const ctx = useMemo(() => ({ opts: ck.opts }) as Ctx, [ck.opts]);
   const neutrals = M.natures.filter(n => !n.up);
   const C = M.comment;
   const n = ck.nature ? E.natureByName(ck.nature) : null;
   return (
     <Card id="cardNature" title="性格" sub="行＝上がる／列＝下がる">
+      {quickNat.length > 0 && <div className="quick-row"><span className="grp">よく使う</span>{quickNat.map(nm => <button type="button" key={nm} className={`chip ${ck.nature === nm ? 'on' : ''}`} aria-pressed={ck.nature === nm} onClick={() => setCk({ nature: nm })}>{nm}</button>)}</div>}
       <div className="nature-wrap">
         <table className="nature-grid">
           <thead><tr><th />{STAT_KEYS.map(k => <th key={k} className="down">{STAT_SHORT[k]}↓</th>)}</tr></thead>

@@ -10,6 +10,7 @@ type Prefs = Pick<AppState['settings'], 'home' | 'reach' | 'week' | 'event'>;
 const KV = {
   goals: { get: (s: AppState) => s.goals, set: (d: unknown): Partial<AppState> => ({ goals: d as AppState['goals'] }) },
   weeks: { get: (s: AppState) => s.weeks, set: (d: unknown): Partial<AppState> => ({ weeks: d as AppState['weeks'] }) },
+  badges: { get: (s: AppState) => s.badges, set: (d: unknown): Partial<AppState> => ({ badges: { ...(d as AppState['badges']), ...getState().badges } }) },
   prefs: {
     get: (s: AppState): Prefs => ({ home: s.settings.home, reach: s.settings.reach, week: s.settings.week, event: s.settings.event }),
     set: (d: unknown): Partial<AppState> => ({ settings: { ...getState().settings, ...(d as Prefs) } })
@@ -17,7 +18,7 @@ const KV = {
 } as const;
 type KvName = keyof typeof KV;
 // 同期をはじめる前から入っていたもの（変えた時刻がない）も、サーバーが空なら送る
-const hasData = (k: KvName, s: AppState) => k === 'goals' ? s.goals.length > 0 : k === 'weeks' ? s.weeks.length > 0 : (s.settings.home.order.length > 0 || s.settings.home.hidden.length > 0 || s.settings.reach >= 0);
+const hasData = (k: KvName, s: AppState) => k === 'goals' ? s.goals.length > 0 : k === 'weeks' ? s.weeks.length > 0 : k === 'badges' ? Object.keys(s.badges).length > 0 : (s.settings.home.order.length > 0 || s.settings.home.hidden.length > 0 || s.settings.reach >= 0);
 const KV_NAMES = Object.keys(KV) as KvName[];
 const prefsChanged = (a: AppState, b: AppState) => a.settings.home !== b.settings.home || a.settings.reach !== b.settings.reach || a.settings.week !== b.settings.week || a.settings.event !== b.settings.event;
 export type SyncResult = { ok: true; count?: number; queued?: boolean } | { ok: false; error: string };
@@ -83,6 +84,15 @@ function schedule(ms: number) {
 }
 
 // 起動時・画面にもどったとき・個体やチームを変えたときに自動で同期する
+/** 最後に同期したあとで変えた・増やした・消したものの数（まだサーバーに届いていない分） */
+export function pendingCount(s: AppState = getState()) {
+  const last = s.cloudState.last ? Date.parse(s.cloudState.last) : 0;
+  return s.records.filter(r => recUpd(r) > last).length
+    + Object.values(s.tombs).filter(t => t > last).length
+    + KV_NAMES.filter(k => (s.kvUpd[k] || 0) > last).length
+    + ((s.team.upd || 0) > last ? 1 : 0);
+}
+
 export function startAutoSync() {
   let prev = getState();
   subscribe(() => {
@@ -102,6 +112,8 @@ export function startAutoSync() {
   });
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloudReady()) schedule(300); });
+    // 電波がもどったら、まだ送っていない分を自動で送る
+    window.addEventListener('online', () => { if (cloudReady()) schedule(800); });
   }
   if (cloudReady()) schedule(500);
 }

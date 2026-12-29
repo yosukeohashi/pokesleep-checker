@@ -8,6 +8,7 @@ import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText } from '../compo
 import { Gauge, DistChart, ShiftBar, DotRow, HBar } from '../components/charts.tsx';
 import { SubDot } from '../components/icons.tsx';
 import { keepAdvice, chances } from '../lib/insights.ts';
+import Explain from '../components/Explain.tsx';
 import type { Judged } from '../lib/store.ts';
 import type { JudgeResult } from '../lib/engine.ts';
 import type { Ctx, EvResult, RecordDraft, SavedRecord } from '../lib/types.ts';
@@ -255,6 +256,7 @@ function EvPane({ r, ctx }: Pane) {
         </div>
         {ctx.target && <p className="cap">狙い食材 {ctx.target}：1日 約{nf1(e.target)}個</p>}
       </div>
+      <Explain e={e} level={level} />
       <details className="more">
         <summary>くわしい数値（表）</summary>
         <div className="tbl-wrap"><table className="kv">
