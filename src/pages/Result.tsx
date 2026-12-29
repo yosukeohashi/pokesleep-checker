@@ -4,7 +4,7 @@ import { M, E } from '../lib/master.ts';
 import { TYPE_LABEL, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
 import { useStore, setState, setCk, saveRecord, replaceRecord, toast, defaultChecker } from '../lib/store.ts';
 import { normalizeTags } from '../lib/storage.ts';
-import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText } from '../components/ui.tsx';
+import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText, RankBadge } from '../components/ui.tsx';
 import { Gauge, DistChart, ShiftBar, DotRow, HBar } from '../components/charts.tsx';
 import { SubDot } from '../components/icons.tsx';
 import { keepAdvice, chances } from '../lib/insights.ts';
@@ -148,7 +148,7 @@ function ChanceBox({ r }: { r: JudgeResult }) {
       <summary>このポケモンの厳選の確率<small>何匹つかまえれば出る？</small></summary>
       <div className="tbl-wrap"><table className="tbl small">
         <thead><tr><th>ランク</th><th>出る確率</th><th>50%で出るまで</th><th>90%で出るまで</th></tr></thead>
-        <tbody>{list.map(c => <tr key={c.rank}><td><b style={{ color: RANK_COLOR[c.rank] }}>{c.rank}以上</b></td><td>{pc(c.p)}</td><td>{c.n50 ?? '－'}匹</td><td>{c.n90 ?? '－'}匹</td></tr>)}</tbody>
+        <tbody>{list.map(c => <tr key={c.rank}><td><RankBadge rank={c.rank} size="sm" /> 以上</td><td>{pc(c.p)}</td><td>{c.n50 ?? '－'}匹</td><td>{c.n90 ?? '－'}匹</td></tr>)}</tbody>
       </table></div>
       <p className="cap">同じポケモン・同じ食材・同じ評価オプションで、性格とサブスキルをランダムに付けた{r.dist.tot.length.toLocaleString()}体から計算した目安です。</p>
     </details>
@@ -317,7 +317,7 @@ function Levels({ r }: { r: JudgeResult }) {
         <tbody>{r.levels.map(x => (
           <tr key={x.lv} className={x.lv === r.level ? 'cur' : ''}>
             <td>Lv{x.lv}</td><td className="wrap">{x.what}</td><td><b>{x.total}</b></td>
-            <td><b style={{ color: RANK_COLOR[x.rank] }}>{x.rank}</b></td><td>{fmtTop(x.top)}</td>
+            <td><RankBadge rank={x.rank} size="sm" /></td><td>{fmtTop(x.top)}</td>
             <td>{x.value === null ? '－' : nf(x.value)}</td>
           </tr>
         ))}</tbody>

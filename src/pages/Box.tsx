@@ -4,7 +4,7 @@ import { M, E, XT, toKatakana } from '../lib/master.ts';
 import { RANK_COLOR, fmtTop, fmtTime, nf, nf1 } from '../lib/engine.ts';
 import { useStore, update, updateRecord, deleteRecords, setState, addToTeam, openGrow, importRecords, toast } from '../lib/store.ts';
 import { recordsToCsv, storageAvailable } from '../lib/storage.ts';
-import { Card, Seg, Check, Note, Empty, Badge, NumInput, Btn, SecTitle, copyText } from '../components/ui.tsx';
+import { Card, Seg, Check, Note, Empty, Badge, NumInput, Btn, SecTitle, copyText, RankBadge } from '../components/ui.tsx';
 import { PokeAvatar, OfficialLink } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
 import { loadRecordToChecker } from './Checker.tsx';
@@ -46,9 +46,10 @@ export default function Box() {
               : <Btn small kind="ghost" onClick={() => setAskOld(true)}>まとめて削除</Btn>}
           </div>
         )}
-        <div className="ctrl">
+        <div className="ctrl sticky-ctrl">
           <input type="search" placeholder="名前・メモ・タグで絞り込み" value={B.q} onChange={e => setB({ q: e.target.value })} aria-label="絞り込み" />
           <select value={B.sort} onChange={e => setB({ sort: e.target.value })} aria-label="並べかえ">{[['total', '総合点順'], ['date', '新しい順'], ['name', 'ポケモン名順'], ['lv', 'レベル順']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <span className="ctrl-n">{list.length}匹</span>
         </div>
         <Compare2 />
         {!list.length ? <Empty>{records.length ? '条件に合う個体がありません' : 'まだ保存した個体がありません。個体値チェッカーで判定して「保存する」を押してください。'}</Empty> : (
@@ -60,7 +61,7 @@ export default function Box() {
                   <div className="hd clickable" role="button" tabIndex={0} onClick={() => setState({ dash: r.id })} onKeyDown={e => { if (e.key === 'Enter') setState({ dash: r.id }); }}>
                     {p && <PokeAvatar p={p} size={34} />}
                     <span className="nm">{r.pokemon}{XT.isOld(r) && <Badge tone="gray">旧スコア</Badge>}{r.memo && <small>｜{r.memo}</small>}</span>
-                    <span className="rk" style={{ color: RANK_COLOR[r.rank] }}>{r.rank}</span><span className="val">{scoreOf(r)}点</span>
+                    <span className="rk"><RankBadge rank={r.rank} size="sm" /></span><span className="val">{scoreOf(r)}点</span>
                   </div>
                   <div className="sub">{r.typeLabel}・{r.nature}・{(r.subs || []).filter(Boolean).join('／')}</div>
                   <div className="sub">{r.ing30 && `食材 ${r.ing30}${r.ing60 ? '／' + r.ing60 : ''}・`}{r.topPct !== '' && r.topPct !== undefined && `上位${fmtTop(r.topPct)}・`}{r.date}{(r.tags || []).length > 0 && '・' + (r.tags || []).join(' ')}</div>

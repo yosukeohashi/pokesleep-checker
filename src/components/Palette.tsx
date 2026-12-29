@@ -1,3 +1,4 @@
+import { RankBadge } from './ui.tsx';
 // さがす（⌘K / Ctrl+K）：ページ・保存した個体・ポケモン・よく使う操作に、すぐ飛べる
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, toKatakana } from '../lib/master.ts';
@@ -25,7 +26,7 @@ export default function Palette({ pages, onClose }: { pages: [string, string][];
     out.push({ key: 'a:theme', group: '操作', label: '配色を切りかえる', sub: 'ライト／ダーク／自動', words: 'ダークライトテーマ配色', run: () => { const t = getState().settings.theme; update('settings', { theme: t === 'auto' ? 'dark' : t === 'dark' ? 'light' : 'auto' }); } });
     records.forEach(r => out.push({
       key: 'r:' + r.id, group: '保存した個体', label: r.pokemon + (r.memo ? '｜' + r.memo : ''), sub: `${r.rank}・${r.total === '' ? r.main : r.total}点・${r.nature}`,
-      icon: <span className="pal-rank" style={{ color: RANK_COLOR[r.rank] }}>{r.rank}</span>,
+      icon: <span className="pal-rank"><RankBadge rank={r.rank} size="sm" /></span>,
       words: [r.pokemon, r.memo, r.nature, (r.tags || []).join(' '), r.rank, r.inputName].join(' '), run: () => setState({ dash: r.id })
     }));
     M.pokemon.filter(p => p.ev).forEach(p => out.push({

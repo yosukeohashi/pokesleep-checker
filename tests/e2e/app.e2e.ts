@@ -67,10 +67,10 @@ test('使いやすさの点検（axe：重大・深刻なし）', async ({ page 
   const found: string[] = [];
   for (const h of ['home', 'checker', 'team', 'config', 'dex', 'box', 'cook', 'grow', 'field', 'dict']) {
     await page.goto('#' + h);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(900);
     await page.addScriptTag({ content: axeSrc });
     const res = await page.evaluate(async () => {
-      const r = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> } }).axe.run({ resultTypes: ['violations'], rules: { 'color-contrast': { enabled: false } } });
+      const r = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> } }).axe.run({ resultTypes: ['violations'] });
       return r.violations.filter(v => v.impact === 'critical' || v.impact === 'serious').map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`);
     });
     found.push(...res.map(x => '#' + h + ' ' + x));
@@ -158,5 +158,55 @@ test('アイテムのページ：一覧・ランクの変化・計画・ミン�
   await page.locator('.seg button', { hasText: 'すべて' }).first().click();
   await page.locator('.use-main').first().click();
   await expect(page.locator('#item-sim .sim-tbl')).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});
+
+test('見やすさ：結果の板・たたむカード・文字の大きさ・下のタブ・案内・ダークの色', async ({ page }, info) => {
+  const errors = errorsOf(page);
+  const phone = info.project.name === 'phone';
+  await page.goto('#checker');
+  // はじめての案内（閉じると出ない）
+  await expect(page.locator('.page-hint')).toBeVisible();
+  await page.getByRole('button', { name: 'この案内を閉じる' }).click();
+  await expect(page.locator('.page-hint')).toHaveCount(0);
+  // 食材構成はたたんである → 押すと開く
+  await expect(page.locator('#cardIng select')).toHaveCount(0);
+  await page.locator('#cardIng .fold-btn').click();
+  await expect(page.locator('#cardIng select').first()).toBeVisible();
+  // 判定 → スマホは下から結果の板。そこから保存できる
+  await page.locator('#cardPoke input[type=search]').fill('えるふーん');
+  await page.locator('.nature-grid button', { hasText: 'ひかえめ' }).click();
+  await page.locator('#checkBtn').click();
+  await expect(page.locator('#result .rank-big')).toBeAttached({ timeout: 20_000 });
+  if (phone) {
+    await expect(page.locator('.peek .rb')).toBeVisible();
+    await page.getByRole('button', { name: 'この個体を保存' }).click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records') || '[]').length)).toBe(1);
+    await page.getByRole('button', { name: 'くわしく見る' }).click();
+    await expect(page.locator('.peek')).toHaveCount(0);
+  } else {
+    await expect(page.locator('.peek')).toHaveCount(0);
+  }
+  // 設定：文字の大きさ・下のタブ
+  await page.goto('#settings');
+  await page.locator('.seg button', { hasText: '大' }).click();
+  await expect(page.locator('.app')).toHaveClass(/fs-l/);
+  await page.locator('.tab-pick .chip', { hasText: '手持ち' }).click();
+  await page.locator('.tab-pick .chip', { hasText: 'アイテム' }).click();
+  if (phone) await expect(page.locator('.tabbar button', { hasText: 'アイテム' })).toBeVisible();
+  // ダークでも文字と背景の差が足りている
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const found: string[] = [];
+  for (const h of ['home', 'checker', 'box', 'items', 'dex', 'cook']) {
+    await page.goto('#' + h);
+    await page.waitForTimeout(900);
+    await page.addScriptTag({ content: axeSrc });
+    const res = await page.evaluate(async () => {
+      const r = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> } }).axe.run({ runOnly: ['color-contrast'] });
+      return r.violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`);
+    });
+    found.push(...res.map(x => '#' + h + ' ' + x));
+  }
+  expect(found).toEqual([]);
   expect(errors).toEqual([]);
 });

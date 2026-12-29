@@ -8,7 +8,8 @@ import { useStore, setCk, setState, getState, toast, defaultChecker, go, saveRec
 import type { Ctx, IngAmount, Pokemon, SavedRecord, Specialty, StatKey } from '../lib/types.ts';
 import { runJudge } from '../lib/judgeClient.ts';
 import { readScreenshot, shrinkImage, type ShotResult } from '../lib/ai.ts';
-import { Card, Seg, Field, Switch, Btn, Note, Modal, Check } from '../components/ui.tsx';
+import { Card, Seg, Field, Switch, Btn, Note, Modal, Check, RankBadge } from '../components/ui.tsx';
+import { normalizeTags } from '../lib/storage.ts';
 import { PokeAvatar, OfficialLink } from '../components/icons.tsx';
 import Result from './Result.tsx';
 import LevelSim from './LevelSim.tsx';
@@ -81,6 +82,7 @@ export default function Checker() {
   const judged = useStore(s => s.judged);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [peek, setPeek] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
   const editing = useStore(s => ck.editId ? s.records.find(r => r.id === ck.editId) || null : null);
   const inputPk = ck.poke ? E.pokeByName(ck.poke) : null;
@@ -99,7 +101,9 @@ export default function Checker() {
       const r = await runJudge(ctx);
       setState({ judged: { r, ctx, sig } });
       buzz(r.rankObj.rank === 'EX' || r.rankObj.rank === 'SS' ? [15, 60, 15, 60, 30] : 12);
-      setTimeout(() => resultRef.current && resultRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      // 広い画面は横の結果へ。スマホは下から結果の板を出す（スクロールしなくても結果が見える）
+      if (window.matchMedia && window.matchMedia('(max-width: 1023px)').matches) setPeek(true);
+      else setTimeout(() => resultRef.current && resultRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     } catch (e) {
       setErr('判定中にエラーが発生しました：' + (e instanceof Error ? e.message : String(e)));
     } finally { setBusy(false); }
@@ -126,7 +130,7 @@ export default function Checker() {
         <nav className="steps" aria-label="入力の進み具合">
           {steps.map(([id, label, done, sub, warn], i) => (
             <button type="button" key={id} className={done ? 'done' : (warn ? 'warn' : '')}
-              onClick={() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+              onClick={() => { const el = document.getElementById(id); if (el) { el.dispatchEvent(new Event('unfold')); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }}>
               <i>{done ? '✓' : i + 1}</i>{label}<span>{sub}</span>
             </button>
           ))}
@@ -149,7 +153,45 @@ export default function Checker() {
         <Btn kind="primary" onClick={check} disabled={busy}>{busy ? '計算中…' : stale ? 'もう一度判定する' : '判定する'}</Btn>
         {judged && <Btn kind="soft" onClick={() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>結果へ</Btn>}
       </div>
+      {peek && judged && !stale && <ResultPeek judged={judged} editing={!!editing} onClose={() => setPeek(false)}
+        onMore={() => { setPeek(false); resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />}
       {stale && <button type="button" className="stale-bar" onClick={check}>入力が変わりました。<b>もう一度判定する</b></button>}
+    </div>
+  );
+}
+
+// 判定のあと下から出る結果の板。結果のカードが画面に入ったら自動で閉じる
+function ResultPeek({ judged, editing, onClose, onMore }: { judged: NonNullable<ReturnType<typeof getState>['judged']>; editing: boolean; onClose: () => void; onMore: () => void }) {
+  const r = judged.r;
+  const ck = useStore(s => s.ck);
+  const [saved, setSaved] = useState(false);
+  // スクロールして結果のランクが見えたら閉じる（判定した直後は閉じない）
+  useEffect(() => {
+    const el = document.querySelector('#result .main-score');
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.intersectionRatio >= 0.9)) onClose(); }, { threshold: [0.9] });
+    let armed = false;
+    const arm = () => { if (armed) return; armed = true; io.observe(el); };
+    const t = setTimeout(() => window.addEventListener('scroll', arm, { passive: true }), 700);
+    return () => { clearTimeout(t); window.removeEventListener('scroll', arm); io.disconnect(); };
+  }, [onClose]);
+  const save = () => {
+    saveRecord(r.record, normalizeTags(ck.saveTags.concat(normalizeTags(ck.tagInput))));
+    setCk({ saveTags: [], tagInput: '' });
+    toast('保存しました');
+    setSaved(true);
+  };
+  return (
+    <div className="peek" role="dialog" aria-label="判定結果">
+      <button type="button" className="peek-x" onClick={onClose} aria-label="結果の板を閉じる">×</button>
+      <div className="peek-main">
+        <RankBadge rank={r.rankObj.rank} size="lg" />
+        <div className="peek-t"><b>{r.record.pokemon}</b><span><span className="num-m">{r.total}</span>点・上位<span className="num-m">{fmtTop(r.topPct)}</span></span><small>{r.style.label}の基準で{r.verdict.label}</small></div>
+      </div>
+      <div className="peek-btns">
+        <Btn kind="soft" onClick={onMore}>くわしく見る</Btn>
+        {!editing && <Btn kind="primary" onClick={save} disabled={saved}>{saved ? '保存しました' : 'この個体を保存'}</Btn>}
+      </div>
     </div>
   );
 }
@@ -315,7 +357,7 @@ function IngCard({ ck }: CkProps) {
   })();
   const e = M.ingredientEval[ei];
   return (
-    <Card id="cardIng" title="食材構成">
+    <Card id="cardIng" title="食材構成" fold={<>{[0, 1, 2].map(k => (slots[k][ck.sel[k]] || slots[k][0])?.n).filter(Boolean).join('・')}{ck.target ? `｜狙い：${ck.target}` : ''}</>}>
       <div className="row">
         <Field label="Lv1">
           {slots[0].length <= 1 ? <div className="fixed">{slots[0][0] ? slotText(slots[0][0]) : ''}</div>
@@ -505,7 +547,7 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
             <img src={r.url} alt="" />
             <div className="b-body">
               {r.status === 'ok' && r.res ? <>
-                <div className="b-h"><b style={{ color: RANK_COLOR[r.res.rankObj.rank] }}>{r.res.rankObj.rank}</b><span>{r.res.record.pokemon}</span><span className="b-sc">{r.res.total}点・上位{fmtTop(r.res.topPct)}</span></div>
+                <div className="b-h"><RankBadge rank={r.res.rankObj.rank} size="sm" /><span>{r.res.record.pokemon}</span><span className="b-sc">{r.res.total}点・上位{fmtTop(r.res.topPct)}</span></div>
                 <div className="b-sub">{r.ck?.nature}・{(r.ck?.subs || []).filter(Boolean).join('／')}</div>
                 {r.advice && <div className={`b-adv ${r.advice.kind}`}>{r.advice.title}</div>}
                 {r.msg && <div className="b-sub bad">{r.msg}</div>}

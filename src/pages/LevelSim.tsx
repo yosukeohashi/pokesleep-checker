@@ -21,7 +21,7 @@ export default function LevelSim({ ck, pk }: { ck: CheckerState; pk: Pokemon | n
     const base = E.evBase(ctx, level);
     return { pk, base, e: E.evOf(base, ctx.nature, ctx.subs), n: E.evOf(E.refBase(base), E.NEUTRAL(), E.EMPTY) };
   }, [ctx, level, pk]);
-  if (!out) return <Card id="cardSim" title="レベルで見る" sub="バーを動かすと1日の収穫が変わる"><Empty>ポケモンを選ぶと表示します</Empty></Card>;
+  if (!out) return <Card id="cardSim" title="レベルで見る" sub="バーを動かすと1日の収穫が変わる" fold="ポケモンを選ぶと出ます"><Empty>ポケモンを選ぶと表示します</Empty></Card>;
   const { e, n, base } = out;
   const pkn = out.pk;
   const k = week ? 7 : 1, unit = week ? '1週間' : '1日';
@@ -30,7 +30,7 @@ export default function LevelSim({ ck, pk }: { ck: CheckerState; pk: Pokemon | n
   const slots = slotsFor(ck);
   const slotLv = [1, 30, 60];
   return (
-    <Card id="cardSim" title="レベルで見る" sub="バーを動かすと1日の収穫が変わる">
+    <Card id="cardSim" title="レベルで見る" sub="バーを動かすと1日の収穫が変わる" fold={<>Lv{level}で1日 <b>{nf(total)}</b> エナジー</>}>
       <div className="sim-lv"><span>レベル</span><b>Lv{level}</b>{!ck.nature && <small>性格は補正なしで計算</small>}</div>
       <input type="range" className="range" min="1" max="80" value={level} onChange={ev => setLv(Number(ev.target.value))} aria-label="レベル" />
       <div className="ticks">{MARKS.map(l => <i key={l} className={l <= level ? 'on' : ''} style={{ left: `${((l - 1) / 79 * 100).toFixed(2)}%` }}>{l}</i>)}</div>

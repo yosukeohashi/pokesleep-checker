@@ -7,7 +7,7 @@ import { allUses, mintDemand, planItems, KIND_SHORT, KIND_NAME, type ItemKind, t
 import { runJudge } from '../lib/judgeClient.ts';
 import { recordToCk, buildCtx } from './Checker.tsx';
 import { useTeamResult } from './Team.tsx';
-import { Card, Seg, Check, Btn, Empty, NumInput, Note } from '../components/ui.tsx';
+import { Card, Seg, Check, Btn, Empty, NumInput, Note, RankBadge } from '../components/ui.tsx';
 import { PokeAvatar } from '../components/icons.tsx';
 import type { SavedRecord } from '../lib/types.ts';
 
@@ -99,8 +99,10 @@ export default function Items() {
   return (
     <div className="page-grid">
       <Card wide title="アイテムの使い先" sub={`${list.length}件`}>
-        <div className="ctrl items-ctrl">
+        <div className="sticky-ctrl items-tabs">
           <Seg value={tab} onChange={v => setTab(v)} options={[['all', 'すべて'], ['mint', 'ミント'], ['sub', 'サブのたね'], ['skill', 'スキルのたね'], ['evo', '進化']] as const} />
+        </div>
+        <div className="ctrl items-ctrl">
           <Seg value={scope} onChange={v => setScope(v)} options={[['all', '手持ち全員'], ['team', 'チーム'], ['grow', '育成中']] as const} size="sm" />
           <select value={sort} onChange={e => setSort(e.target.value as 'pct' | 'gain')} aria-label="並べかえ"><option value="pct">伸び率の順</option><option value="gain">1日の伸びの順</option></select>
           <Check checked={onlyUp} onChange={setOnlyUp}>ランクが上がるものだけ</Check>
@@ -117,7 +119,7 @@ export default function Items() {
                     <span className="use-who"><b>{u.rec.pokemon}</b><small>{u.rec.memo ? u.rec.memo + '・' : ''}Lv{u.lv}・{u.rec.rank} {u.rec.total === '' ? u.rec.main : u.rec.total}点</small></span>
                     <span className="use-what"><span className={`use-k ${u.kind}`}>{KIND_SHORT[u.kind]}</span><small>{u.label}</small></span>
                     <span className="use-g">+{nf1(u.pct)}%<small>+{nf(u.gain)}/日</small>{tg !== null && Math.abs(tg) >= 1 && <small className="good-t">チーム +{nf(tg)}/日</small>}</span>
-                    <span className="use-rank">{c === 'busy' ? <span className="muted">…</span> : c ? <><b style={{ color: RANK_COLOR[c.a.rankObj.rank] }}>{c.a.rankObj.rank}</b>→<b style={{ color: RANK_COLOR[c.b.rankObj.rank] }}>{c.b.rankObj.rank}</b><small>{nf1(c.a.total)}→{nf1(c.b.total)}点・上位{fmtTop(c.b.topPct)}</small></> : '－'}</span>
+                    <span className="use-rank">{c === 'busy' ? <span className="muted">…</span> : c ? <><span className="rk-pair"><RankBadge rank={c.a.rankObj.rank} size="sm" />→<RankBadge rank={c.b.rankObj.rank} size="sm" /></span><small>{nf1(c.a.total)}→{nf1(c.b.total)}点・上位{fmtTop(c.b.topPct)}</small></> : '－'}</span>
                   </button>
                   <Btn small kind="soft" onClick={() => used(u)}>使った</Btn>
                 </div>

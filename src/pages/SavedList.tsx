@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { fmtTop, RANK_COLOR } from '../lib/engine.ts';
 import { useStore, setState, updateRecord, deleteRecord, toast } from '../lib/store.ts';
 import { normalizeTags } from '../lib/storage.ts';
-import { Card, Seg, Empty } from '../components/ui.tsx';
+import { Card, Seg, Empty, RankBadge } from '../components/ui.tsx';
 import type { Pokemon, SavedRecord } from '../lib/types.ts';
 import { loadRecordToChecker } from './Checker.tsx';
 
@@ -40,7 +40,7 @@ export default function SavedList({ pk }: { pk: Pokemon | null }) {
           {list.map(r => (
             <div key={r.id} className="rec"
               onClick={e => { if (!(e.target as HTMLElement).closest('button,input')) setState({ dash: r.id }); }}>
-              <div className="r" style={{ color: RANK_COLOR[r.rank] }}>{r.rank}</div>
+              <div className="r"><RankBadge rank={r.rank} /></div>
               <div className="body">
                 <div className="t">{r.pokemon}{r.inputName && <small>（{r.inputName}）</small>}{r.memo && `｜${r.memo}`}
                   {best[key(r)].id === r.id && cnt[key(r)] > 1 && <span className="best">★ベスト</span>}</div>

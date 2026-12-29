@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { M, E, XT } from '../lib/master.ts';
 import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1, type JudgeResult } from '../lib/engine.ts';
 import { useStore, setState, getState, addToTeam, openGrow, toast, replaceRecord } from '../lib/store.ts';
-import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg } from '../components/ui.tsx';
+import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg, RankBadge } from '../components/ui.tsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
@@ -82,7 +82,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
               <div className="chip-row"><Badge tone={p.type}>{TYPE_SHORT[p.type]}得意</Badge>{rec.status && <Badge tone="gray">{rec.status}</Badge>}{rec.verdict && <Badge tone="dark">{rec.verdict}</Badge>}</div>
               <OfficialLink name={rec.pokemon} small />
             </div>
-            <div className="ds-rank" style={{ color: RANK_COLOR[rec.rank] }}>{rec.rank}</div>
+            <div className="ds-rank"><RankBadge rank={rec.rank} size="lg" /></div>
           </div>
           <Gauge total={total} small />
           <Tiles cols={3} items={[

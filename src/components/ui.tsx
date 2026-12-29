@@ -5,7 +5,32 @@ type Kids = { children?: ReactNode };
 
 export const TYPE_COLOR: Record<string, string> = { berry: '#e0567a', ingredient: '#e8912d', skill: '#3b9ed8', all: '#8a5cd1' };
 
-export function Card({ title, sub, actions, children, className = '', id, wide }: Kids & { title?: ReactNode; sub?: ReactNode; actions?: ReactNode; className?: string; id?: string; wide?: boolean }) {
+// fold：たたんでおけるカード（たたんだときに出す一言）。開き具合は端末に覚える
+const foldOpen = (id: string) => { try { return localStorage.getItem('pks2_fold_' + id) === '1'; } catch { return false; } };
+export function Card({ title, sub, actions, children, className = '', id, wide, fold }: Kids & { title?: ReactNode; sub?: ReactNode; actions?: ReactNode; className?: string; id?: string; wide?: boolean; fold?: ReactNode }) {
+  const [open, setOpenRaw] = useState(() => !id || foldOpen(id));
+  const ref = useRef<HTMLElement>(null);
+  const setOpen = (v: boolean) => { setOpenRaw(v); if (id) try { localStorage.setItem('pks2_fold_' + id, v ? '1' : '0'); } catch { /* 保存できなくても動く */ } };
+  // 進み具合のボタンなどから「開いて」と言われたら開く
+  useEffect(() => {
+    const el = ref.current; if (!el || fold === undefined) return;
+    const h = () => setOpenRaw(true);
+    el.addEventListener('unfold', h);
+    return () => el.removeEventListener('unfold', h);
+  }, [fold]);
+  if (fold !== undefined) return (
+    <section ref={ref} className={`card fold ${open ? 'is-open' : ''} ${wide ? 'wide' : ''} ${className}`} id={id}>
+      <header className="card-h">
+        <button type="button" className="fold-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <h2>{title}{sub && open && <small>{sub}</small>}</h2>
+          {!open && <span className="fold-sum">{fold}</span>}
+          <span className="fold-ic" aria-hidden="true">{open ? '−' : '＋'}</span>
+        </button>
+        {open && actions && <div className="card-act">{actions}</div>}
+      </header>
+      {open && children}
+    </section>
+  );
   return (
     <section className={`card ${wide ? 'wide' : ''} ${className}`} id={id}>
       {(title || actions) && (
@@ -146,4 +171,10 @@ export async function copyText(text: string, el?: HTMLTextAreaElement | null) {
     if (!el) ta.remove();
     return ok;
   } catch (e) { return false; }
+}
+
+// ランクのしるし：色だけでなく形でも見分けられるようにする
+const RANK_SHAPE: Record<string, string> = { EX: '★', SS: '◆', S: '▲', A: '●', B: '■', C: '▼', D: '・' };
+export function RankBadge({ rank, size }: { rank: string; size?: 'sm' | 'lg' }) {
+  return <span className={`rb rb-${rank} ${size ? 'rb-' + size : ''}`}><i aria-hidden="true">{RANK_SHAPE[rank] || '・'}</i>{rank}</span>;
 }

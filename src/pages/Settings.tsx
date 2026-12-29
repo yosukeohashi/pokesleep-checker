@@ -8,6 +8,7 @@ import { errorReport } from '../lib/errors.ts';
 import { AI_PROVIDERS, type AiProvider } from '../lib/ai.ts';
 import type { Settings as SettingsState } from '../lib/store.ts';
 import { storageAvailable } from '../lib/storage.ts';
+import { PAGE_NAMES as PAGES, TABBAR_DEFAULT } from '../lib/nav.ts';
 import { syncNow } from '../lib/cloud.ts';
 import syncGs from '../../gas-sync/同期.gs?raw';
 import { Card, Seg, Switch, Note, NumInput, Btn, Field, copyText } from '../components/ui.tsx';
@@ -44,8 +45,10 @@ export default function Settings() {
         <Seg value={settings.theme} onChange={v => update('settings', { theme: v })} options={[['auto', '端末の設定に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']]} />
         <Field label="言語 / Language"><Seg value={settings.lang} options={[['ja', '日本語'], ['en', 'English']] as const} onChange={v => update('settings', { lang: v })} /></Field>
         {settings.lang === 'en' && <Note>English covers the menus, the Home dashboard and Pokémon names. Other screens stay in Japanese for now.</Note>}
-        <Switch label="文字を大きく" desc="画面の文字とボタンを少し大きくします" checked={settings.big} onChange={v => update('settings', { big: v })} />
+        <Field label="文字の大きさ"><Seg value={settings.fontSize || (settings.big ? 'l' : 'm')} options={[['s', '小'], ['m', '中'], ['l', '大']] as const} onChange={v => update('settings', { fontSize: v, big: v === 'l' })} /></Field>
         <Switch label="片手モード（スマホ）" desc="個体値の画面で「判定する」ボタンを画面の下に固定し、親指で押しやすくします" checked={settings.oneHand} onChange={v => update('settings', { oneHand: v })} />
+        <TabPicker />
+        {(settings.hintsOff || []).length > 0 && <Btn small kind="ghost" onClick={() => update('settings', { hintsOff: [] })}>閉じたページの案内をまた出す</Btn>}
         {!storageAvailable() && <Note tone="warn">この画面ではブラウザに保存できないため、設定や保存した個体は閉じると消えます。</Note>}
       </Card>
       <CloudCard />
@@ -157,4 +160,22 @@ function ErrorsCard() {
       <p className="cap">うまく動かないときの手がかりです。この端末の中だけに残り、外には送りません。直してほしいときは「記録をコピー」してチャットに貼ってください。</p>
     </Card>
   );
+}
+
+// スマホの下のタブに出すページを4つまで選ぶ
+function TabPicker() {
+  const tabs = useStore(s => s.settings.tabs);
+  const cur = tabs && tabs.length ? tabs : TABBAR_DEFAULT;
+  const flip = (k: string) => {
+    const next = cur.includes(k) ? cur.filter(x => x !== k) : cur.length >= 4 ? cur : [...cur, k];
+    if (!next.length) return;
+    update('settings', { tabs: PAGES.map(p => p[0]).filter(x => next.includes(x)) });
+  };
+  return <>
+    <div className="lbl">スマホの下のタブ（4つまで）</div>
+    <div className="chip-row tab-pick">
+      {PAGES.filter(p => p[0] !== 'settings').map(([k, label]) => <button type="button" key={k} className={`chip ${cur.includes(k) ? 'on' : ''}`} aria-pressed={cur.includes(k)} disabled={!cur.includes(k) && cur.length >= 4} onClick={() => flip(k)}>{label}</button>)}
+    </div>
+    <p className="cap">選ばなかったページは「その他」から開けます。{tabs && tabs.length > 0 && <button type="button" className="link-btn blue" onClick={() => update('settings', { tabs: [] })}>はじめの4つにもどす</button>}</p>
+  </>;
 }

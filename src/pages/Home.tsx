@@ -9,7 +9,7 @@ import { weeklyReport } from '../lib/report.ts';
 import { BADGES, earnedNow } from '../lib/badges.ts';
 import { buzz } from '../lib/feel.ts';
 import { useT } from '../lib/i18n.ts';
-import { Btn, Badge, Modal, Note } from '../components/ui.tsx';
+import { Btn, Badge, Modal, Note, RankBadge } from '../components/ui.tsx';
 import { Donut, BarList, HistoryChart, WeekChart, type HistPoint } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
@@ -381,7 +381,7 @@ export default function Home() {
             return (
               <li key={g.id} className={done ? 'done' : ''}>
                 <div className="gl-h">
-                  <span className="gl-nm"><PokeAvatar p={E.pokeByName(g.pokemon)} size={22} />{pn(g.pokemon)}<b style={{ color: RANK_COLOR[g.rank] }}>{g.rank}以上</b></span>
+                  <span className="gl-nm"><PokeAvatar p={E.pokeByName(g.pokemon)} size={22} />{pn(g.pokemon)}<span className="gl-rk"><RankBadge rank={g.rank} size="sm" />以上</span></span>
                   <span className="gl-st">{done ? '✓ 達成' : v === null ? 'まだ0匹' : `あと${nf1(need - v)}点`}</span>
                   <button type="button" className="gl-del" aria-label="目標を消す" onClick={() => delGoal(g.id)}>×</button>
                 </div>
@@ -486,7 +486,7 @@ export default function Home() {
         <div className="recent" role="group">
           {recent.map(r => (
             <div key={r.id} {...act(() => open(r.id))}>
-              <span className="rk" style={{ color: RANK_COLOR[r.rank] }}>{r.rank}</span>
+              <span className="rk"><RankBadge rank={r.rank} /></span>
               <span className="nm">{pn(r.pokemon)}<small>{r.typeLabel || TYPE_SHORT[r.type || ''] || ''}・{r.nature}</small></span>
               <span className="sc">{scoreOf(r)}点{r.topPct !== '' && r.topPct !== undefined && <small>上位{fmtTop(r.topPct)}</small>}</span>
             </div>

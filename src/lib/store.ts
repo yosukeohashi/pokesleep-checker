@@ -28,6 +28,7 @@ export interface Settings {
   ai: { provider: 'gemini' | 'claude'; key: string; model: string; accurate?: boolean };
   cloud: { url: string; key: string };
   big: boolean; oneHand: boolean; lang: 'ja' | 'en';
+  fontSize?: 's' | 'm' | 'l'; tabs?: string[]; hintsOff?: string[];
   home: { order: string[]; hidden: string[] };
   reach: number;
 }

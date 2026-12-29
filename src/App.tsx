@@ -5,6 +5,7 @@ import Checker from './pages/Checker.tsx';
 import Team from './pages/Team.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { useT } from './lib/i18n.ts';
+import { TABBAR_DEFAULT } from './lib/nav.ts';
 // あまり開かないページは、開いたときに読み込む（最初の表示を速くする）
 const Dex = lazy(() => import('./pages/Dex.tsx'));
 const Field = lazy(() => import('./pages/Dex.tsx').then(m => ({ default: m.Field })));
@@ -38,8 +39,21 @@ export const PAGES: [string, string, ComponentType][] = [
   ['box', '手持ち', Box], ['items', 'アイテム', Items], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
 ];
 
-// スマホの下のタブに出すページ（残りは「その他」）
-const TABBAR = ['home', 'checker', 'box', 'team'];
+// スマホの下のタブに出すページ（残りは「その他」）。設定で選べる
+
+// はじめての人向け：データが少ないあいだ、各ページの上に出す一言
+const HINTS: Record<string, string> = {
+  home: '判定して保存した個体のまとめが並びます。上の「まとめ／チーム／記録」で切りかえます。',
+  checker: 'ポケモン・サブスキル・性格を入れて「判定する」。📷 スクショからも入力できます。',
+  box: '保存した個体の一覧です。状態（育成中・控えなど）とレベルを入れると、ほかのページの提案が正確になります。',
+  team: '5匹を選ぶと、1日のエナジーと1週間のカビゴン評価の予測が出ます。',
+  items: 'ミント・サブスキルのたね・メインスキルのたね・進化を、誰に使うと一番伸びるかを並べます。',
+  dex: 'ポケモンを調べたり、強い順に並べたりできます。',
+  cook: '料理の候補と、作れる料理を出します。',
+  grow: 'ゆめのかけらとアメで、どこまでレベルを上げられるかを計算します。',
+  field: 'フィールドごとに強いポケモンを比べます。',
+  dict: 'サブスキル・性格・メインスキルの意味を調べられます。'
+};
 
 function useTheme() {
   const theme = useStore(s => s.settings.theme);
@@ -62,6 +76,10 @@ export default function App() {
   const dash = useStore(s => s.dash);
   const shared = useStore(s => s.shared);
   const big = useStore(s => s.settings.big);
+  const fontSize = useStore(s => s.settings.fontSize || (s.settings.big ? 'l' : 'm'));
+  const tabsSet = useStore(s => s.settings.tabs);
+  const hintsOff = useStore(s => s.settings.hintsOff);
+  const few = useStore(s => s.records.length < 3);
   const oneHand = useStore(s => s.settings.oneHand);
   const toastMsg = useStore(s => s.toast);
   const toastAct = useStore(s => s.toastAct);
@@ -77,12 +95,14 @@ export default function App() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
+  const TABBAR = tabsSet && tabsSet.length ? tabsSet.filter(k => PAGES.some(p => p[0] === k)).slice(0, 4) : TABBAR_DEFAULT;
   const inTab = TABBAR.includes(page);
+  const hint = few && HINTS[page] && !(hintsOff || []).includes(page) ? HINTS[page] : '';
   const goSheet = (k: string) => { setSheet(false); go(k); };
   const Page = cur[2];
   const nextTheme = ({ auto: 'dark', dark: 'light', light: 'auto' } as const)[theme];
   return (
-    <div className={`app ${dash || shared ? 'dash-open' : ''} ${big ? 'big' : ''} ${oneHand ? 'onehand' : ''}`}>
+    <div className={`app ${dash || shared ? 'dash-open' : ''} fs-${fontSize} ${oneHand ? 'onehand' : ''}`}>
       <header className="topbar">
         <div className="brand" onClick={() => go('home')} role="link" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') go('home'); }}>
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
@@ -106,6 +126,7 @@ export default function App() {
         ))}
       </nav>
       <main className={`main page-${page}`} key={version}>
+        {hint && <div className="page-hint" role="note"><span>💡 {t(hint)}</span><button type="button" aria-label="この案内を閉じる" onClick={() => update('settings', { hintsOff: [...(hintsOff || []), page] })}>×</button></div>}
         <ErrorBoundary key={cur[0]} name={cur[0]}><Suspense fallback={<div className="page-loading"><span className="spin" />読み込み中…</div>}><Page /></Suspense></ErrorBoundary>
       </main>
       <nav className="tabbar" aria-label="ページ（スマホ）">
