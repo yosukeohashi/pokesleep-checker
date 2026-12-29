@@ -10,6 +10,7 @@ import Dict from './pages/Dict.tsx';
 import Settings from './pages/Settings.tsx';
 import Dashboard from './pages/Dashboard.tsx';
 import UpdateBar from './components/UpdateBar.tsx';
+import Palette from './components/Palette.tsx';
 
 // ナビのアイコン（オリジナルの線画）
 const I: Record<string, ReactElement> = {
@@ -56,10 +57,17 @@ export default function App() {
   const big = useStore(s => s.settings.big);
   const oneHand = useStore(s => s.settings.oneHand);
   const toastMsg = useStore(s => s.toast);
+  const toastAct = useStore(s => s.toastAct);
   const version = useStore(s => s.version);
   const theme = useTheme();
   const cur = PAGES.find(p => p[0] === page) || PAGES[0];
   const [sheet, setSheet] = useState(false);
+  const [pal, setPal] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal(v => !v); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
   const inTab = TABBAR.includes(page);
   const goSheet = (k: string) => { setSheet(false); go(k); };
   const Page = cur[2];
@@ -71,11 +79,17 @@ export default function App() {
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="var(--brand)" /><path d="M20.5 8.5a8 8 0 1 0 3 11.2 6.4 6.4 0 0 1-3-11.2z" fill="#fff" /><circle cx="22.5" cy="10" r="1.3" fill="#ffd166" /></svg>
           <span><b>ポケスリ個体値チェッカー</b><small>{cur[1]}</small></span>
         </div>
+        <button type="button" className="search-btn" onClick={() => setPal(true)} aria-label="さがす（⌘K）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>さがす</span><kbd>⌘K</kbd>
+        </button>
         <button type="button" className="icon-btn" onClick={() => update('settings', { theme: nextTheme })} aria-label={`配色：${{ auto: '自動', dark: 'ダーク', light: 'ライト' }[theme]}（押すと切りかえ）`} title="配色を切りかえ">
           {theme === 'dark' ? '🌙' : theme === 'light' ? '☀️' : '🌓'}
         </button>
       </header>
       <nav className="nav" aria-label="ページ">
+        <button type="button" className="search-btn in-nav" onClick={() => setPal(true)} aria-label="さがす（⌘K）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg><span>さがす</span><kbd>⌘K</kbd>
+        </button>
         {PAGES.map(([k, label]) => (
           <button type="button" key={k} className={k === page ? 'on' : ''} aria-current={k === page ? 'page' : undefined} onClick={() => go(k)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">{I[k]}</svg><span>{label}</span>
@@ -107,8 +121,9 @@ export default function App() {
         </div>
       )}
       {shared ? <Dashboard shared={shared} /> : dash && <Dashboard id={dash} />}
-      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      {toastMsg && <div className={`toast ${toastAct ? 'has-act' : ''}`} role="status">{toastMsg}{toastAct && <button type="button" onClick={() => toastAct.run()}>{toastAct.label}</button>}</div>}
       <UpdateBar />
+      {pal && <Palette pages={PAGES.map(p => [p[0], p[1]] as [string, string])} onClose={() => setPal(false)} />}
     </div>
   );
 }

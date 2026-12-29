@@ -42,7 +42,7 @@ export default function Box() {
         )}
         {old.length > 0 && (
           <div className="callout warn">旧スコア（期待値を含まない判定）で保存した個体が<b>{old.length}匹</b>あります。
-            {askOld ? <><Btn small kind="danger" onClick={() => { deleteRecords(old.map(r => r.id)); setAskOld(false); toast(`${old.length}匹を削除しました`); }}>本当に削除する</Btn><Btn small kind="ghost" onClick={() => setAskOld(false)}>やめる</Btn></>
+            {askOld ? <><Btn small kind="danger" onClick={() => { deleteRecords(old.map(r => r.id)); setAskOld(false); }}>本当に削除する</Btn><Btn small kind="ghost" onClick={() => setAskOld(false)}>やめる</Btn></>
               : <Btn small kind="ghost" onClick={() => setAskOld(true)}>まとめて削除</Btn>}
           </div>
         )}

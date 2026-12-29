@@ -119,6 +119,7 @@ function CloudCard() {
       </div>
       {msg && <div className="callout">{msg}</div>}
       <Note>{cs.error ? <span className="bad">前回の同期：失敗（{cs.error}）</span> : cs.last ? `前回の同期：${new Date(cs.last).toLocaleString('ja-JP')}` : 'まだ同期していません'}</Note>
+      {cs.old && !cs.error && <Note tone="warn">Apps Script が古い版のため、個体とチームだけを同期しています。目標・週の記録・ホームの並びもそろえるには、下の「はじめて使うときの準備」のコードを貼り直して保存し、「デプロイを管理」→ 編集 → バージョン「新バージョン」でデプロイしてください（URLは変わりません）。</Note>}
       <details className="stock" open={howto} onToggle={e => setHowto(e.currentTarget.open)}>
         <summary>はじめて使うときの準備（1回だけ・パソコンで）</summary>
         <ol className="steps-list">

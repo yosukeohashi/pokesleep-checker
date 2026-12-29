@@ -31,16 +31,18 @@ export interface Settings {
   reach: number;
 }
 export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
+export interface ToastAct { label: string; run: () => void }
 export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
 export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
-  page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; version: number;
+  page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; toastAct: ToastAct | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
   settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; shared: SavedRecord | null;
-  cloudState: { last: string; error: string };
+  cloudState: { last: string; error: string; old?: boolean };
+  kvUpd: Record<string, number>;
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -59,6 +61,7 @@ const initial: AppState = {
   judged: null,          // { result, sig }
   dash: null,            // ダッシュボードで開いている個体のID
   toast: null,
+  toastAct: null,
   version: 0,            // マスターデータを更新したら増やす
   records: [],
   team: { members: [], field: 0, berries: [], mode: 'solo' },
@@ -82,7 +85,8 @@ const initial: AppState = {
   weeks: [],             // カビゴン評価の週の記録
   shared: null,          // 共有リンクで開いた個体
   tombs: {},             // 削除した個体のID → 削除した時刻（同期用）
-  cloudState: { last: '', error: '' }
+  cloudState: { last: '', error: '' },
+  kvUpd: {}
 };
 
 let state: AppState = initial;
@@ -126,13 +130,19 @@ export function useStore<T>(sel: (s: AppState) => T): T {
 
 // ---------- 操作 ----------
 let toastT: ReturnType<typeof setTimeout> | undefined;
-export function toast(msg: string) {
-  setState({ toast: msg });
+export function toast(msg: string, act?: ToastAct) {
+  setState({ toast: msg, toastAct: act || null });
   clearTimeout(toastT);
-  toastT = setTimeout(() => setState({ toast: null }), 2400);
+  toastT = setTimeout(() => setState({ toast: null, toastAct: null }), act ? 6000 : 2400);
 }
+// ページの切りかえをなめらかに（対応ブラウザだけ）
+const smooth = (fn: () => void) => {
+  const d = typeof document !== 'undefined' ? document as Document & { startViewTransition?: (cb: () => void) => unknown } : null;
+  const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (d && d.startViewTransition && !reduce) d.startViewTransition(fn); else fn();
+};
 export function go(page: string) {
-  setState({ page, dash: null });
+  smooth(() => setState({ page, dash: null }));
   const h = '#' + (HASH[page] || page);
   try { if (location.hash !== h) history.replaceState(null, '', h); } catch (e) { /* 使えない環境では無視 */ }
   window.scrollTo({ top: 0 });
@@ -149,14 +159,30 @@ export function saveRecord(last: RecordDraft, tags: string[]) {
 export function updateRecord(id: string, patch: Partial<SavedRecord>) {
   setState(s => ({ records: s.records.map(r => r.id === id ? Object.assign({}, r, patch, { upd: Date.now() }) : r) }));
 }
+// 削除した個体をもどす（同期でも新しいほうが残るよう、更新時刻を今にする）
+function restore(list: SavedRecord[]) {
+  const now = Date.now();
+  setState(s => {
+    const tombs = { ...s.tombs };
+    list.forEach(r => { delete tombs[r.id]; });
+    const have = new Set(s.records.map(r => r.id));
+    const back = list.filter(r => !have.has(r.id)).map(r => ({ ...r, upd: now }));
+    return { tombs, records: [...back, ...s.records].sort((a, b) => (b.ts || 0) - (a.ts || 0)) };
+  });
+  toast(`${list.length}匹をもとにもどしました`);
+}
 export function deleteRecord(id: string) {
+  const gone = state.records.filter(r => r.id === id);
   setState(s => ({ records: s.records.filter(r => r.id !== id), tombs: Object.assign({}, s.tombs, { [id]: Date.now() }), box: Object.assign({}, s.box, { cmp: s.box.cmp.filter(x => x !== id) }) }));
+  if (gone.length) toast('削除しました', { label: '元に戻す', run: () => restore(gone) });
 }
 export function deleteRecords(ids: string[]) {
   const set = new Set(ids);
+  const gone = state.records.filter(r => set.has(r.id));
   const now = Date.now(), t: Record<string, number> = {};
   ids.forEach(id => { t[id] = now; });
   setState(s => ({ records: s.records.filter(r => !set.has(r.id)), tombs: Object.assign({}, s.tombs, t) }));
+  if (gone.length) toast(`${gone.length}匹を削除しました`, { label: '元に戻す', run: () => restore(gone) });
 }
 export function importRecords(text: string) {
   const { add, skipped } = parseImport(text, state.records);

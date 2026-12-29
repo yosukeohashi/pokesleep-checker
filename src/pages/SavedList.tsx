@@ -61,7 +61,7 @@ export default function SavedList({ pk }: { pk: Pokemon | null }) {
                 )}
               </div>
               {delAsk === r.id
-                ? <div className="del-ask"><button type="button" className="btn sm danger" onClick={() => { deleteRecord(r.id); setDelAsk(null); toast('削除しました'); }}>削除</button><button type="button" className="btn sm ghost" onClick={() => setDelAsk(null)}>やめる</button></div>
+                ? <div className="del-ask"><button type="button" className="btn sm danger" onClick={() => { deleteRecord(r.id); setDelAsk(null); }}>削除</button><button type="button" className="btn sm ghost" onClick={() => setDelAsk(null)}>やめる</button></div>
                 : <button type="button" className="del" title="削除" aria-label="削除" onClick={() => setDelAsk(r.id)}>✕</button>}
             </div>
           ))}

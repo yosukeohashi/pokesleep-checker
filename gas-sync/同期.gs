@@ -55,6 +55,8 @@ function doPost(e) {
     (req.records || []).forEach(r => { if (r && r.id) put(String(r.id), Number(r.upd) || 0, false, JSON.stringify(r)); });
     Object.keys(req.tombs || {}).forEach(id => put(String(id), Number(req.tombs[id]) || 0, true, ''));
     if (req.team && req.team.upd) put('__team', Number(req.team.upd), false, JSON.stringify(req.team));
+    // 目標・週の記録・ホームの並びなど（名前ごとに新しいほうを残す）
+    Object.keys(req.kv || {}).forEach(k => { const v = req.kv[k]; if (v && v.upd) put('__kv:' + k, Number(v.upd), false, JSON.stringify(v.data)); });
     if (changed) {
       const out = Object.keys(map).map(id => { const v = map[id]; return [v.id, v.upd, v.del, v.data]; });
       if (rows.length) sh.getRange(2, 1, rows.length, HEAD.length).clearContent();
@@ -62,13 +64,15 @@ function doPost(e) {
     }
     const records = [], tombs = {};
     let team = null;
+    const kv = {};
     Object.keys(map).forEach(id => {
       const v = map[id];
       if (id === '__team') { try { team = JSON.parse(v.data); } catch (err) { team = null; } return; }
+      if (id.indexOf('__kv:') === 0) { try { kv[id.slice(5)] = { upd: v.upd, data: JSON.parse(v.data) }; } catch (err) { /* とばす */ } return; }
       if (v.del) { tombs[id] = v.upd; return; }
       try { records.push(JSON.parse(v.data)); } catch (err) { /* 壊れた行はとばす */ }
     });
-    return json_({ ok: true, records, tombs, team, now: Date.now() });
+    return json_({ ok: true, ver: 2, records, tombs, team, kv, now: Date.now() });
   } finally {
     lock.releaseLock();
   }

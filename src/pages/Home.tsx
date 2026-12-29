@@ -1,5 +1,5 @@
 // ホーム（ダッシュボード）：手持ち・チーム・育成・目標・記録を1画面で見わたす。カードは並べかえ・非表示ができる
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, E, XT, eventOf, cookCap, sortedEvPokemon, BUILT_ADDED } from '../lib/master.ts';
 import { RANK_COLOR, TYPE_SHORT, fmtTop, nf, nf1 } from '../lib/engine.ts';
 import { useStore, setState, update, go, toast } from '../lib/store.ts';
@@ -18,7 +18,7 @@ const MILESTONES: [number, string][] = [[10, 'サブスキル1つ目'], [25, '�
 
 // ホームのカード（この順番が初期の並び）
 export const HOME_CARDS: [string, string][] = [
-  ['history', '厳選の記録'], ['box', '手持ちのまとめ'], ['team', 'チームの成果'], ['reach', 'カビゴン評価の目標'],
+  ['history', '厳選の記録'], ['box', '手持ちのまとめ'], ['collect', '図鑑のうめ具合'], ['team', 'チームの成果'], ['reach', 'カビゴン評価の目標'],
   ['goals', '目標'], ['grow', '育成の次の一手'], ['items', 'アイテムの使い先'], ['evo', '進化させたときの伸び'],
   ['field', '今週のフィールド向け'], ['wanted', '狙うべきポケモン'], ['weeks', '週の記録'], ['news', '新しく増えたポケモン'], ['recent', '最近の判定']
 ];
@@ -41,6 +41,22 @@ function Panel({ title, sub, more, onMore, children, wide, ctl }: { title: strin
       {!ctl?.hidden && children}
     </section>
   );
+}
+
+// 数字を0から目標の値まで数え上げる（動きを減らす設定のときはそのまま出す）
+function CountUp({ to, digits = 0 }: { to: number; digits?: number }) {
+  const [v, setV] = useState(to);
+  const from = useRef(0);
+  useEffect(() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { setV(to); from.current = to; return; }
+    const a = from.current, t0 = performance.now(), dur = 700;
+    let raf = 0;
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - k, 3); setV(a + (to - a) * e); if (k < 1) raf = requestAnimationFrame(step); else from.current = to; };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <>{digits ? v.toFixed(digits) : Math.round(v).toLocaleString()}</>;
 }
 
 function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
@@ -86,6 +102,18 @@ export default function Home() {
     const m: Record<string, SavedRecord> = {};
     records.forEach(r => { if (!m[r.pokemon] || scoreOf(r) > scoreOf(m[r.pokemon])) m[r.pokemon] = r; });
     return Object.values(m).sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, 6);
+  }, [records]);
+
+  // ---------- 図鑑のうめ具合 ----------
+  const collect = useMemo(() => {
+    const finals = M.pokemon.filter(p => p.ev && XT.isFinal(p));
+    const owned = new Set(records.map(r => r.pokemon));
+    const by = (['berry', 'ingredient', 'skill', 'all'] as const).map(t => {
+      const list = finals.filter(p => p.type === t);
+      return { t, n: list.length, have: list.filter(p => owned.has(p.name)).length };
+    }).filter(x => x.n > 0);
+    const have = finals.filter(p => owned.has(p.name)).length;
+    return { total: finals.length, have, by };
   }, [records]);
 
   // ---------- チームの成果 ----------
@@ -233,6 +261,15 @@ export default function Home() {
       <h3 className="hp-sub">ポケモン別のベスト</h3>
       <BarList max={100} rows={best.map(r => ({ label: <span className="cell-poke"><PokeAvatar p={E.pokeByName(r.pokemon)} size={20} />{r.pokemon}<small> {r.rank}</small></span>, v: Math.max(0, scoreOf(r)), text: scoreOf(r) + '点', color: RANK_COLOR[r.rank], onClick: () => open(r.id) }))} />
     </> : <p className="muted">まだ保存した個体がありません。</p>,
+    collect: () => records.length > 0 && <>
+      <div className="collect">
+        <Donut parts={[['持っている', collect.have, 'var(--brand)'], ['まだ', collect.total - collect.have, 'var(--surface-3)']]} center={[`${Math.round(collect.have / Math.max(1, collect.total) * 100)}%`, `${collect.have}/${collect.total}`]} />
+        <div className="collect-bars">
+          {collect.by.map(x => <div key={x.t} className="cb"><span>{TYPE_SHORT[x.t]}得意</span><div className="gl-bar"><span style={{ width: `${x.have / x.n * 100}%`, background: `var(--${x.t === 'ingredient' ? 'ing' : x.t === 'all' ? 'brand' : x.t})` }} /></div><b>{x.have}<small>/{x.n}</small></b></div>)}
+        </div>
+      </div>
+      <p className="cap">最終進化のポケモンのうち、1匹でも保存しているものの割合です。</p>
+    </>,
     team: () => hasTeam ? <>
       <div className="team-now">
         <Donut parts={[['きのみ', R.berryE, 'var(--berry)'], ['食材', R.ingE, 'var(--ing)'], ['スキル', R.skillE, 'var(--skill)']]} center={['1日', nf(teamTotal)]} />
@@ -373,17 +410,18 @@ export default function Home() {
     field: { sub: isl.name, more: ['フィールド', () => go('field')] },
     wanted: { sub: isl.name, more: ['図鑑', () => go('dex')] },
     weeks: { sub: weeks.length ? `${weeks.length}週` : '' },
-    recent: { more: ['個体値', () => go('checker')] }
+    recent: { more: ['個体値', () => go('checker')] },
+    collect: { sub: `${collect.have}／${collect.total}種`, more: ['図鑑', () => go('dex')] }
   };
   const shown = order.filter(k => edit || !hidden.has(k));
 
   return (
     <div className="home">
       <div className="kpis">
-        <Kpi label="保存した個体" value={<>{records.length}<small>匹</small></>} sub={`育成中 ${statusCount.find(x => x[0] === '育成中')?.[1] || 0}匹`} />
-        <Kpi label="Sランク以上" value={<>{topRanks}<small>匹</small></>} sub={records.length ? `全体の${Math.round(topRanks / records.length * 100)}%` : ''} tone="gold" />
-        <Kpi label="平均の総合点" value={scored.length ? nf1(avg) : '－'} sub={scored.length ? `${E.toRank(avg)}ランク相当` : ''} />
-        <Kpi label="チームの1日" value={hasTeam ? nf(teamTotal) : '－'} sub={hasTeam ? 'エナジー' : 'チーム未設定'} tone="brand" />
+        <Kpi label="保存した個体" value={<><CountUp to={records.length} /><small>匹</small></>} sub={`育成中 ${statusCount.find(x => x[0] === '育成中')?.[1] || 0}匹`} />
+        <Kpi label="Sランク以上" value={<><CountUp to={topRanks} /><small>匹</small></>} sub={records.length ? `全体の${Math.round(topRanks / records.length * 100)}%` : ''} tone="gold" />
+        <Kpi label="平均の総合点" value={scored.length ? <CountUp to={Math.round(avg * 10) / 10} digits={1} /> : '－'} sub={scored.length ? `${E.toRank(avg)}ランク相当` : ''} />
+        <Kpi label="チームの1日" value={hasTeam ? <CountUp to={Math.round(teamTotal)} /> : '－'} sub={hasTeam ? 'エナジー' : 'チーム未設定'} tone="brand" />
       </div>
       <div className="home-tools">
         <Btn small kind="soft" onClick={() => setReport(weeklyReport({ records, F, R, weeks, hasTeam }))}>📸 週のふり返り画像</Btn>

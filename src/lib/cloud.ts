@@ -2,7 +2,22 @@
 import { getState, setState, subscribe, type AppState, type TeamState } from './store.ts';
 import type { SavedRecord } from './types.ts';
 
-interface SyncReply { ok: boolean; error?: string; records: SavedRecord[]; tombs: Record<string, number>; team: TeamState | null }
+interface KvItem { upd: number; data: unknown }
+interface SyncReply { ok: boolean; error?: string; ver?: number; records: SavedRecord[]; tombs: Record<string, number>; team: TeamState | null; kv?: Record<string, KvItem> }
+
+// 個体・チームのほかに同期するもの（APIキーや同期キーは入れない）
+type Prefs = Pick<AppState['settings'], 'home' | 'reach' | 'week' | 'event'>;
+const KV = {
+  goals: { get: (s: AppState) => s.goals, set: (d: unknown): Partial<AppState> => ({ goals: d as AppState['goals'] }) },
+  weeks: { get: (s: AppState) => s.weeks, set: (d: unknown): Partial<AppState> => ({ weeks: d as AppState['weeks'] }) },
+  prefs: {
+    get: (s: AppState): Prefs => ({ home: s.settings.home, reach: s.settings.reach, week: s.settings.week, event: s.settings.event }),
+    set: (d: unknown): Partial<AppState> => ({ settings: { ...getState().settings, ...(d as Prefs) } })
+  }
+} as const;
+type KvName = keyof typeof KV;
+const KV_NAMES = Object.keys(KV) as KvName[];
+const prefsChanged = (a: AppState, b: AppState) => a.settings.home !== b.settings.home || a.settings.reach !== b.settings.reach || a.settings.week !== b.settings.week || a.settings.event !== b.settings.event;
 export type SyncResult = { ok: true; count?: number; queued?: boolean } | { ok: false; error: string };
 
 let timer: ReturnType<typeof setTimeout> | undefined, running = false, again = false, applying = false;
@@ -20,12 +35,12 @@ export async function syncNow(): Promise<SyncResult> {
     const res = await fetch(c.url.trim(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 事前確認（プリフライト）なしで送る
-      body: JSON.stringify({ key: c.key.trim(), records: s.records.map(r => Object.assign({}, r, { upd: recUpd(r) })), tombs: s.tombs, team: s.team.upd ? s.team : null })
+      body: JSON.stringify({ key: c.key.trim(), records: s.records.map(r => Object.assign({}, r, { upd: recUpd(r) })), tombs: s.tombs, team: s.team.upd ? s.team : null, kv: Object.fromEntries(KV_NAMES.filter(k => s.kvUpd[k]).map(k => [k, { upd: s.kvUpd[k], data: KV[k].get(s) }])) })
     });
     const j: SyncReply = await res.json();
     if (!j.ok) throw new Error(j.error === 'key' ? '同期キーがちがいます' : (j.error || '同期できませんでした'));
     applyRemote(j);
-    setState({ cloudState: { last: new Date().toISOString(), error: '' } });
+    setState({ cloudState: { last: new Date().toISOString(), error: '', old: !j.ver } });
     return { ok: true, count: j.records.length };
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
@@ -50,6 +65,12 @@ function applyRemote(j: SyncReply) {
   const records = Object.values(map).sort((a, b) => (b.ts || 0) - (a.ts || 0) || String(b.date).localeCompare(String(a.date)));
   const patch: Partial<AppState> = { records, tombs };
   if (j.team && (j.team.upd || 0) > (s.team.upd || 0)) patch.team = j.team;
+  const kvUpd = { ...s.kvUpd };
+  KV_NAMES.forEach(k => {
+    const v = j.kv && j.kv[k];
+    if (v && v.upd > (s.kvUpd[k] || 0)) { Object.assign(patch, KV[k].set(v.data)); kvUpd[k] = v.upd; }
+  });
+  patch.kvUpd = kvUpd;
   applying = true;
   try { setState(patch); } finally { applying = false; }
 }
@@ -64,8 +85,18 @@ export function startAutoSync() {
   let prev = getState();
   subscribe(() => {
     const s = getState();
-    if (!applying && cloudReady() && (s.records !== prev.records || s.tombs !== prev.tombs || s.team !== prev.team)) schedule(1500);
+    const p = prev;
     prev = s;
+    if (applying) return;
+    // 目標などが変わったら、変えた時刻を残す（同期で新しいほうを選ぶため）
+    const touched = KV_NAMES.filter(k => k === 'prefs' ? prefsChanged(s, p) : KV[k].get(s) !== KV[k].get(p));
+    if (touched.length) {
+      const now = Date.now();
+      applying = true;
+      try { setState(st => ({ kvUpd: { ...st.kvUpd, ...Object.fromEntries(touched.map(k => [k, now])) } })); } finally { applying = false; }
+      prev = getState();
+    }
+    if (cloudReady() && (touched.length || s.records !== p.records || s.tombs !== p.tombs || s.team !== p.team)) schedule(1500);
   });
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloudReady()) schedule(300); });
