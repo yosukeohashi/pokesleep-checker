@@ -6,7 +6,8 @@ export interface AiSettings { provider: AiProvider; key: string; model: string }
 export interface ShotResult { pokemon?: string | null; level?: number | null; nature?: string | null; subskills?: (string | null)[] | null; ingredients?: (string | null)[] | null; skillLevel?: number | null; provider: string }
 
 // 混み合っているときに順に試すモデル
-const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
+// 無料枠の回数はモデルごとに別なので、上限に届いたら次のモデルへ
+const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
 
 export const AI_PROVIDERS: Record<AiProvider, { label: string; model: string }> = {
   gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-3.8-flash' },
@@ -58,6 +59,7 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
     // 混み合っているときは少し待ってやり直し、それでもだめなら別のモデルに切りかえる
     const models = [...new Set([model, ...GEMINI_FALLBACK])];
     let lastErr = '';
+    const quotaHit: string[] = [];
     outer: for (const md of models) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(md)}:generateContent`, {
@@ -77,12 +79,16 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
         lastErr = json.error.message || `HTTP ${res.status}`;
         const busy = res.status === 503 || res.status === 429 || res.status === 500 || /high demand|overloaded|unavailable|try again/i.test(lastErr);
         const gone = res.status === 404 || /not found|not supported|no longer available/i.test(lastErr);
-        if (gone) continue outer;
+        const quota = /quota|exceeded|limit/i.test(lastErr);
+        if (gone || quota) { if (quota) quotaHit.push(md); continue outer; }
         if (!busy) throw new Error('Gemini：' + lastErr);
         if (attempt === 0) await new Promise(r => setTimeout(r, 1500));
       }
     }
-    if (!usedModel) throw new Error('Gemini：どのモデルも混み合っていて読み取れませんでした。少し時間をおいてもう一度試してください。（' + lastErr + '）');
+    if (!usedModel) {
+      if (quotaHit.length === models.length) throw new Error('Gemini：今日の無料枠をすべてのモデルで使い切りました。日本時間の夕方（太平洋時間の0時）に回数がもどります。');
+      throw new Error('Gemini：混み合っているか回数の上限で、読み取れませんでした。少し時間をおいてもう一度試してください。');
+    }
   } else {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
