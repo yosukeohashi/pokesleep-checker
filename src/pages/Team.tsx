@@ -210,7 +210,7 @@ function Week({ R }: { R: TeamResult }) {
 }
 
 // チーム編成の画面のスクショから、5匹とレベルを読み取ってチームに入れる
-interface ShotRow { pokemon: string; level: number; nickname: string; rec: string; how: string }
+interface ShotRow { pokemon: string; level: number; nickname: string; rec: string; how: string; conf: number; alts: string[]; crop: string | null; note: string }
 function matchRecord(records: SavedRecord[], pokemon: string, level: number, nickname: string): [string, string] {
   const same = records.filter(r => r.pokemon === pokemon);
   if (!same.length) return ['', '保存した個体なし'];
@@ -230,26 +230,29 @@ function TeamShotButton() {
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<ShotRow[] | null>(null);
   const [info, setInfo] = useState('');
+  const [step, setStep] = useState('');
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
     try {
       const img = await shrinkImage(f);
-      const r = await readTeamShot(ai, img.b64, img.mime);
-      const list: ShotRow[] = r.members.filter(m => m.pokemon && E.pokeByName(m.pokemon)).map(m => {
+      const r = await readTeamShot(ai, img.b64, img.mime, setStep);
+      const list: ShotRow[] = r.members.map(m => {
         const level = Math.max(1, Math.min(100, Number(m.level) || 50));
-        const [rec, how] = matchRecord(records, m.pokemon!, level, m.nickname || '');
-        return { pokemon: m.pokemon!, level, nickname: m.nickname || '', rec, how };
+        const pk = m.pokemon && E.pokeByName(m.pokemon) ? m.pokemon : '';
+        const [rec, how] = pk ? matchRecord(records, pk, level, m.nickname || '') : ['', ''];
+        return { pokemon: pk, level, nickname: m.nickname || '', rec, how, conf: m.confidence, alts: m.alts, crop: m.crop, note: m.note };
       });
-      const skipped = r.members.length - list.length;
       if (!list.length) throw new Error('ポケモンを読み取れませんでした。チーム編成の画面のスクショか確かめてください。');
-      setInfo(`読み取りました（${r.provider}）。${skipped ? `${skipped}匹は種類がわからなかったので入れていません。` : ''}`);
+      const check = list.filter(x => !x.pokemon || x.conf < 0.8).length;
+      setInfo(`読み取りました（${r.provider}・${r.calls}回）。${check ? `${check}匹は自信が低いので、絵を見て確かめてください。` : 'どれも絵で確かめました。'}`);
       setRows(list);
     } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setStep(''); }
   };
   const apply = () => {
     if (!rows) return;
+    if (rows.some(r => !r.pokemon)) { toast('種類が決まっていないポケモンがあります'); return; }
     const members = rows.map(r => ({ name: r.pokemon, lv: r.level, rec: r.rec }));
     while (members.length < 5) members.push({ name: '', lv: 50, rec: '' });
     update('team', { members });
@@ -258,25 +261,31 @@ function TeamShotButton() {
   };
   const edit = (i: number, p: Partial<ShotRow>) => setRows(rs => rs && rs.map((r, k) => k === i ? { ...r, ...p } : r));
   return <>
-    <Btn small kind="soft" disabled={busy} onClick={() => ai.key ? file.current?.click() : toast('設定タブでAIのAPIキーを入れると使えます')}>{busy ? <><span className="spin" />読み取り中…</> : '📷 写真から入れる'}</Btn>
+    <Btn small kind="soft" disabled={busy} onClick={() => ai.key ? file.current?.click() : toast('設定タブでAIのAPIキーを入れると使えます')}>{busy ? <><span className="spin" />{step || '読み取り中…'}</> : '📷 写真から入れる'}</Btn>
     <input type="file" ref={file} accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile(f); }} />
     {rows && (
       <Modal title="読み取ったチーム" onClose={() => setRows(null)}>
-        <Note>{info} ちがうところは直してから「このチームにする」を押してください。</Note>
+        <Note>{info} 左の絵（スクショから切り出したもの）と見くらべて、ちがうところは直してから「このチームにする」を押してください。</Note>
         <div className="shot-team">
           {rows.map((r, i) => {
             const cands = records.filter(x => x.pokemon === r.pokemon);
             return (
-              <div key={i} className="st-row">
-                <PokeAvatar p={E.pokeByName(r.pokemon)} size={34} />
+              <div key={i} className={`st-row ${!r.pokemon || r.conf < 0.8 ? 'unsure' : ''}`}>
+                {r.crop ? <img className="st-crop" src={r.crop} alt={`${i + 1}匹目の絵`} /> : <PokeAvatar p={E.pokeByName(r.pokemon)} size={34} />}
                 <div className="st-body">
                   <div className="st-h">
-                    <select value={r.pokemon} aria-label={`${i + 1}匹目のポケモン`} onChange={e => { const [rec, how] = matchRecord(records, e.target.value, r.level, r.nickname); edit(i, { pokemon: e.target.value, rec, how }); }}>
+                    <select value={r.pokemon} aria-label={`${i + 1}匹目のポケモン`} onChange={e => { const [rec, how] = matchRecord(records, e.target.value, r.level, r.nickname); edit(i, { pokemon: e.target.value, rec, how, conf: 1 }); }}>
+                      {!r.pokemon && <option value="">種類を選んでください</option>}
                       {sortedEvPokemon().map(p => <option key={p.name}>{p.name}</option>)}
                     </select>
                     <span className="inline">Lv</span><NumInput value={r.level} min={1} max={100} width={64} label={`${i + 1}匹目のレベル`} onChange={v => edit(i, { level: v })} />
                   </div>
-                  {r.nickname && <small className="muted">画面の名前：{r.nickname}</small>}
+                  <div className="st-meta">
+                    {!r.pokemon ? <Badge tone="ng">種類がわかりません</Badge> : r.conf < 0.8 ? <Badge tone="warn">要確認</Badge> : <Badge tone="ok">絵で確認</Badge>}
+                    {r.nickname && <small className="muted">画面の名前：{r.nickname}</small>}
+                    {r.note && <small className="muted">・{r.note}</small>}
+                  </div>
+                  {r.alts.length > 0 && <div className="st-alts"><small className="muted">もしかして</small>{r.alts.map(a => <button type="button" key={a} className="chip" onClick={() => { const [rec, how] = matchRecord(records, a, r.level, r.nickname); edit(i, { pokemon: a, rec, how, conf: 1, alts: [r.pokemon, ...r.alts.filter(x => x !== a)].filter(Boolean) }); }}><PokeAvatar p={E.pokeByName(a)} size={16} />{a}</button>)}</div>}
                   <select value={r.rec} aria-label={`${i + 1}匹目に使う保存した個体`} onChange={e => edit(i, { rec: e.target.value, how: e.target.value ? '自分で選んだ' : '使わない' })}>
                     <option value="">保存した個体を使わない（基準の個体で計算）</option>
                     {cands.map(c => <option key={c.id} value={c.id}>{c.rank} {c.total === '' ? c.main : c.total}点・{c.nature}{c.memo ? '・' + c.memo : ''}{c.curLv !== '' && c.curLv !== undefined ? `・Lv${c.curLv}` : ''}</option>)}

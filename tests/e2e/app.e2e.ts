@@ -80,15 +80,26 @@ test('チーム編成をスクショから入れる（AIの返事はテスト用
   await judge(page, 'えるふーん', ['食材確率アップM'], 'ひかえめ');
   await page.getByRole('button', { name: '保存する' }).click();
   await page.evaluate(() => { const k = 'pks2_settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.ai = { provider: 'gemini', key: 'test-key', model: '' }; localStorage.setItem(k, JSON.stringify(s)); });
-  await page.route('https://generativelanguage.googleapis.com/**', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ members: [{ pokemon: 'エルフーン', level: 30, nickname: 'わたぼう' }, { pokemon: 'バタフリー', level: 25, nickname: null }, { pokemon: null, level: 10, nickname: '？' }] }) }] } }] })
-  }));
+  let call = 0;
+  await page.route('https://generativelanguage.googleapis.com/**', route => {
+    call++;
+    const body = call === 1
+      ? { members: [
+          { pokemon: 'エルフーン', dex: 547, level: 30, nickname: 'わたぼう', box_2d: [100, 50, 300, 250], confidence: 0.6, candidates: ['モンメン'] },
+          { pokemon: 'バタフリー', dex: 12, level: 25, nickname: 'バタフリー', box_2d: [100, 300, 300, 500], confidence: 0.97, candidates: [] },
+          { pokemon: null, level: 10, nickname: '？', box_2d: [100, 550, 300, 750], confidence: 0.1, candidates: [] }] }
+      : call === 2 ? { pokemon: 'エルフーン', dex: 547, confidence: 0.92, candidates: ['モンメン'] }
+      : { pokemon: null, confidence: 0.2, candidates: ['バタフリー'] };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(body) }] } }] }) });
+  });
   await page.goto('#team'); await page.reload();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
   await page.locator('input[type=file]').first().setInputFiles({ name: 'team.png', mimeType: 'image/png', buffer: png });
-  await expect(page.locator('.st-row')).toHaveCount(2);
-  await expect(page.locator('.modal')).toContainText('1匹は種類がわからなかった');
+  await expect(page.locator('.st-row')).toHaveCount(3);
+  await expect(page.locator('.st-row').nth(0)).toContainText('2回見て同じ答え');
+  await expect(page.locator('.st-row').nth(2)).toContainText('種類がわかりません');
+  await expect(page.locator('.st-crop')).toHaveCount(3);
+  await page.getByRole('button', { name: '3匹目を外す' }).click();
   await page.getByRole('button', { name: 'このチームにする' }).click();
   const team = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_team')!).members);
   expect(team[0].name).toBe('エルフーン'); expect(team[0].lv).toBe(30); expect(team[0].rec).not.toBe('');

@@ -798,6 +798,10 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .open-btn { border: 0; background: transparent; color: var(--muted); font-size: 22px; font-weight: 700; padding: 0 6px; cursor: pointer; align-self: center; }
 .shot-team { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; max-height: 60vh; overflow-y: auto; }
 .st-row { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.st-row.unsure { border-color: var(--warn); background: var(--warn-soft); }
+.st-crop { width: 64px; height: 64px; object-fit: contain; border-radius: 10px; background: var(--surface-2); flex: 0 0 64px; }
+.st-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .st-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .st-h { display: flex; align-items: center; gap: 6px; }
 .st-h select { flex: 1; min-width: 0; }
