@@ -5,6 +5,9 @@ export type AiProvider = 'gemini' | 'claude';
 export interface AiSettings { provider: AiProvider; key: string; model: string }
 export interface ShotResult { pokemon?: string | null; level?: number | null; nature?: string | null; subskills?: (string | null)[] | null; ingredients?: (string | null)[] | null; skillLevel?: number | null; provider: string }
 
+// 混み合っているときに順に試すモデル
+const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
+
 export const AI_PROVIDERS: Record<AiProvider, { label: string; model: string }> = {
   gemini: { label: 'Gemini（Google AI Studio）', model: 'gemini-3.8-flash' },
   claude: { label: 'Claude（Claude Console）', model: 'claude-sonnet-5' }
@@ -50,18 +53,36 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
   if (!ai.key) throw new Error('APIキーが未設定です。設定タブで入力してください。');
   const model = ai.model || AI_PROVIDERS[ai.provider].model;
   let text = '';
+  let usedModel = '';
   if (ai.provider === 'gemini') {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt() }, { inline_data: { mime_type: mime, data: b64 } }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0 }
-      })
-    });
-    const json = await res.json();
-    if (json.error) throw new Error('Gemini：' + json.error.message);
-    text = (json.candidates && json.candidates[0] && json.candidates[0].content.parts.map((x: { text?: string }) => x.text || '').join('')) || '';
+    // 混み合っているときは少し待ってやり直し、それでもだめなら別のモデルに切りかえる
+    const models = [...new Set([model, ...GEMINI_FALLBACK])];
+    let lastErr = '';
+    outer: for (const md of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(md)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt() }, { inline_data: { mime_type: mime, data: b64 } }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+          })
+        });
+        const json = await res.json().catch(() => ({ error: { message: `HTTP ${res.status}` } }));
+        if (!json.error) {
+          text = (json.candidates && json.candidates[0] && json.candidates[0].content.parts.map((x: { text?: string }) => x.text || '').join('')) || '';
+          usedModel = md;
+          break outer;
+        }
+        lastErr = json.error.message || `HTTP ${res.status}`;
+        const busy = res.status === 503 || res.status === 429 || res.status === 500 || /high demand|overloaded|unavailable|try again/i.test(lastErr);
+        const gone = res.status === 404 || /not found|not supported|no longer available/i.test(lastErr);
+        if (gone) continue outer;
+        if (!busy) throw new Error('Gemini：' + lastErr);
+        if (attempt === 0) await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    if (!usedModel) throw new Error('Gemini：どのモデルも混み合っていて読み取れませんでした。少し時間をおいてもう一度試してください。（' + lastErr + '）');
   } else {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -78,6 +99,6 @@ export async function readScreenshot(ai: AiSettings, b64: string, mime: string):
   const m = String(text).match(/\{[\s\S]*\}/);
   if (!m) throw new Error('読み取り結果を解釈できませんでした');
   const out = JSON.parse(m[0]);
-  out.provider = ai.provider === 'gemini' ? 'Gemini' : 'Claude';
+  out.provider = ai.provider === 'gemini' ? 'Gemini' + (usedModel && usedModel !== model ? `（${usedModel}）` : '') : 'Claude';
   return out;
 }
