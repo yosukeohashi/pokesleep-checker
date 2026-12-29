@@ -16,6 +16,8 @@ const KV = {
   }
 } as const;
 type KvName = keyof typeof KV;
+// 同期をはじめる前から入っていたもの（変えた時刻がない）も、サーバーが空なら送る
+const hasData = (k: KvName, s: AppState) => k === 'goals' ? s.goals.length > 0 : k === 'weeks' ? s.weeks.length > 0 : (s.settings.home.order.length > 0 || s.settings.home.hidden.length > 0 || s.settings.reach >= 0);
 const KV_NAMES = Object.keys(KV) as KvName[];
 const prefsChanged = (a: AppState, b: AppState) => a.settings.home !== b.settings.home || a.settings.reach !== b.settings.reach || a.settings.week !== b.settings.week || a.settings.event !== b.settings.event;
 export type SyncResult = { ok: true; count?: number; queued?: boolean } | { ok: false; error: string };
@@ -35,7 +37,7 @@ export async function syncNow(): Promise<SyncResult> {
     const res = await fetch(c.url.trim(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 事前確認（プリフライト）なしで送る
-      body: JSON.stringify({ key: c.key.trim(), records: s.records.map(r => Object.assign({}, r, { upd: recUpd(r) })), tombs: s.tombs, team: s.team.upd ? s.team : null, kv: Object.fromEntries(KV_NAMES.filter(k => s.kvUpd[k]).map(k => [k, { upd: s.kvUpd[k], data: KV[k].get(s) }])) })
+      body: JSON.stringify({ key: c.key.trim(), records: s.records.map(r => Object.assign({}, r, { upd: recUpd(r) })), tombs: s.tombs, team: s.team.upd ? s.team : null, kv: Object.fromEntries(KV_NAMES.map(k => [k, { upd: s.kvUpd[k] || (hasData(k, s) ? 1 : 0), data: KV[k].get(s) }]).filter(([, v]) => (v as KvItem).upd)) })
     });
     const j: SyncReply = await res.json();
     if (!j.ok) throw new Error(j.error === 'key' ? '同期キーがちがいます' : (j.error || '同期できませんでした'));
