@@ -260,6 +260,8 @@ test('第3弾：声で入力・サブスキル解放・表・整理・育成の�
   // チームに入れてから、リサーチを記録 → フィールドのおすすめ
   await page.goto('#box');
   await page.locator('.rec-card').first().getByRole('button', { name: 'チームに入れる' }).click();
+  await expect(page).toHaveURL(/#team/);
+  await expect(page.locator('main.main')).toContainText('1週間');
   await page.goto('#research');
   await page.getByLabel('出会ったポケモンを名前で探す').fill('ぴかちゅう');
   await page.getByLabel('出会ったポケモンを名前で探す').press('Enter');
