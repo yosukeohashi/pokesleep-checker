@@ -1,6 +1,6 @@
 // 料理計算機・育成計算機
-import { useState } from 'react';
-import { M, XT, ING_ORDER, sortedEvPokemon, cookCap, eventOf } from '../lib/master.ts';
+import { useMemo, useState } from 'react';
+import { M, E, XT, ING_ORDER, sortedEvPokemon, cookCap, eventOf } from '../lib/master.ts';
 import { nf } from '../lib/engine.ts';
 import { useStore, update } from '../lib/store.ts';
 import { Card, Seg, Check, Note, Empty, Badge, Chip, Tiles, NumInput, Btn, Field } from '../components/ui.tsx';
@@ -123,8 +123,56 @@ export function Grow() {
         {s.over && <Note>Lv{s.over.from}→{s.over.to}：アメ約{nf(s.over.candies)}個（推定）。Lv66以降のレベルごとの経験値とゆめのかけらは公開データがないため、Game8の「Lv65→70でアメ632個（通常）」から按分しています。ゆめのかけらはLv65までの合計です。</Note>}
         <Note>アメ1個の経験値：Lv25未満{XT.candyExp(1, G.nature)}・Lv25〜29は{XT.candyExp(25, G.nature)}・Lv30以上{XT.candyExp(30, G.nature)}（Ver.3.6.0以降の値）。ミニアメブースト・イベントの補正は含めません。</Note>
       </Card>
+      <GrowList />
       <Plan />
     </div>
+  );
+}
+
+// 育成中の個体をまとめて：目標レベルまでのかけら・アメの合計と、エナジーが早く増える順
+const STOP_OPTS: [string, string][] = [['next', '次の区切り'], ['30', 'Lv30'], ['40', 'Lv40'], ['50', 'Lv50'], ['55', 'Lv55'], ['60', 'Lv60']];
+const STOPS = [10, 25, 30, 40, 50, 55, 60, 65];
+function GrowList() {
+  const records = useStore(s => s.records);
+  const [to, setTo] = useState('next');
+  const rows = useMemo(() => records.filter(r => (r.status || '候補') === '育成中').map(r => {
+    const p = E.pokeByName(r.pokemon);
+    if (!p || !p.ev) return null;
+    const cur = Number(r.curLv) || 0;
+    if (!cur) return { r, p, cur, target: 0, candies: 0, shards: 0, gain: 0, eff: 0 };
+    const target = to === 'next' ? (STOPS.find(s => s > cur) || 0) : Number(to);
+    if (!target || target <= cur) return { r, p, cur, target: 0, candies: 0, shards: 0, gain: 0, eff: 0 };
+    const nat = E.natureByName(r.nature);
+    const s = XT.growSim({ cur, target: Math.min(70, target), type: M.extra.expTypeAuto[r.pokemon] || 1, nature: nat.up === 'exp' ? 1 : nat.down === 'exp' ? -1 : 0 });
+    const val = (lv: number) => { const m = XT.memberCalc({ name: r.pokemon, lv, rec: r }, 0, new Set(), 'solo'); return m ? m.e.metric.all : 0; };
+    const gain = val(target) - val(cur);
+    return { r, p, cur, target, candies: s.candies + (s.over ? s.over.candies : 0), shards: s.shards, gain, eff: gain / Math.max(1, s.shards) };
+  }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => b.eff - a.eff), [records, to]);
+  const go = rows.filter(x => x.target);
+  const noLv = rows.filter(x => !x.cur);
+  const sum = go.reduce((a, x) => ({ c: a.c + x.candies, s: a.s + x.shards, g: a.g + x.gain }), { c: 0, s: 0, g: 0 });
+  return (
+    <Card title="育成中のまとめ" sub="上げる順番と、必要なかけら・アメの合計">
+      {!rows.length ? <Empty>手持ちで「育成中」にした個体がここに並びます。</Empty> : <>
+        <Field label="目標のレベル"><Seg value={to} onChange={v => setTo(v)} options={STOP_OPTS} size="sm" /></Field>
+        <div className="grow-sum">
+          <div><span>ゆめのかけら</span><b>{nf(sum.s)}</b></div>
+          <div><span>アメ</span><b>{nf(sum.c)}個</b></div>
+          <div><span>1日のエナジー</span><b className="good-t">+{nf(sum.g)}</b></div>
+        </div>
+        <ol className="grow-order">
+          {go.map((x, i) => (
+            <li key={x.r.id}>
+              <span className="go-n">{i + 1}</span>
+              <span className="go-who"><b>{x.r.pokemon}</b>{x.r.memo && <small>｜{x.r.memo}</small>}<small>Lv{x.cur}→{x.target}・アメ{nf(x.candies)}個・かけら{nf(x.shards)}</small></span>
+              <span className="go-g"><b className="good-t">+{nf(x.gain)}</b><small>かけら1万で+{nf(x.eff * 10000)}</small></span>
+            </li>
+          ))}
+        </ol>
+        {noLv.length > 0 && <Note>レベルが入っていない個体（{noLv.map(x => x.r.memo || x.r.pokemon).join('・')}）は計算に入れていません。手持ちでレベルを入れてください。</Note>}
+        <p className="cap">かけら1あたりで1日のエナジー（ソロ・補正なし）が多く増える順に並べています。アメはふつうのアメで数えています。</p>
+      </>}
+    </Card>
   );
 }
 

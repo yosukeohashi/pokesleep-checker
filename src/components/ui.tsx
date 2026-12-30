@@ -174,7 +174,7 @@ export async function copyText(text: string, el?: HTMLTextAreaElement | null) {
 }
 
 // ランクのしるし：色だけでなく形でも見分けられるようにする
-const RANK_SHAPE: Record<string, string> = { EX: '★', SS: '◆', S: '▲', A: '●', B: '■', C: '▼', D: '・' };
+const RANK_SHAPE: Record<string, string> = { EX: '★', SS: '◆', S: '▲', A: '●', B: '■', C: '▼', D: '▽' };
 export function RankBadge({ rank, size }: { rank: string; size?: 'sm' | 'lg' }) {
-  return <span className={`rb rb-${rank} ${size ? 'rb-' + size : ''}`}><i aria-hidden="true">{RANK_SHAPE[rank] || '・'}</i>{rank}</span>;
+  return <span className={`rb rb-${rank} ${size ? 'rb-' + size : ''}`}><i aria-hidden="true">{RANK_SHAPE[rank] || '▽'}</i>{rank}</span>;
 }

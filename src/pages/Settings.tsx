@@ -1,5 +1,5 @@
 // 設定（表示・イベント補正・データ更新・AI）
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { M, KNOWN_EN, BUILT_ADDED } from '../lib/master.ts';
 import { useStore, update, setState, getState, toast } from '../lib/store.ts';
 import { syncNew, mergeAdded } from '../lib/sync.ts';
@@ -9,6 +9,7 @@ import { AI_PROVIDERS, type AiProvider } from '../lib/ai.ts';
 import type { Settings as SettingsState } from '../lib/store.ts';
 import { storageAvailable } from '../lib/storage.ts';
 import { PAGE_NAMES as PAGES, TABBAR_DEFAULT } from '../lib/nav.ts';
+import { shotKeys, clearShots } from '../lib/shots.ts';
 import { syncNow } from '../lib/cloud.ts';
 import syncGs from '../../gas-sync/同期.gs?raw';
 import { Card, Seg, Switch, Note, NumInput, Btn, Field, copyText } from '../components/ui.tsx';
@@ -81,6 +82,8 @@ export default function Settings() {
             <Btn small kind="ghost" onClick={() => setShowKey(!showKey)}>{showKey ? '隠す' : '表示'}</Btn>
           </div>
         </Field>
+        <Switch label="読み取った画像を残す" desc="読み取りに使ったスクショを、保存した個体と一緒にこの端末に残します（同期はしません）。ダッシュボードで見返せます" checked={settings.keepShots !== false} onChange={v => update('settings', { keepShots: v })} />
+        <ShotStore />
         {ai.provider === 'gemini' && <Switch label="正確さ優先" desc="ふだんは速さ優先（Gemini Flash-Lite・だいたい10秒以内）。オンにすると大きいモデルを先に使います。混んでいると30秒以上かかることがあります" checked={!!ai.accurate} onChange={v => setAi({ accurate: v })} />}
         <Field label="モデル（空欄で標準）"><input type="text" value={ai.model} placeholder={AI_PROVIDERS[ai.provider].model} onChange={e => setAi({ model: e.target.value.trim() })} /></Field>
         <Note>{ai.key ? '使えます。個体値タブの「📷 スクショから入力」で使います。' : 'APIキーを入れると、ポケモンの詳細画面のスクショから入力できます。'}</Note>
@@ -178,4 +181,11 @@ function TabPicker() {
     </div>
     <p className="cap">選ばなかったページは「その他」から開けます。{tabs && tabs.length > 0 && <button type="button" className="link-btn blue" onClick={() => update('settings', { tabs: [] })}>はじめの4つにもどす</button>}</p>
   </>;
+}
+
+function ShotStore() {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => { void shotKeys().then(k => setN(k.length)); }, []);
+  if (!n) return null;
+  return <p className="cap">この端末に残している画像：{n}枚 <button type="button" className="link-btn blue" onClick={() => { void clearShots().then(() => { setN(0); toast('画像をすべて消しました'); }); }}>すべて消す</button></p>;
 }

@@ -1,4 +1,6 @@
 // アプリ全体の状態（小さなストア）。保存が必要なものはブラウザに書き込む
+import { putShot, takePendingShot } from './shots.ts';
+import { newlyOpened, missedSlots, SUB_LV } from './unlock.ts';
 import { useSyncExternalStore } from 'react';
 import { M } from './master.ts';
 import { loadLocal, saveLocal, makeRecord, importCsv as parseImport } from './storage.ts';
@@ -18,7 +20,7 @@ export interface TeamMemberState { name: string; lv: number | ''; rec: string }
 export interface TeamState { members: TeamMemberState[]; field: number; berries: string[]; mode: string; upd?: number }
 export interface CookState { type: string; pot: number; camp: boolean; lv: number; stock: Record<string, number>; useTeam: boolean; onlyOk: boolean }
 export interface GrowState { name: string; cur: number; target: number; type: number; nature: number; remain: number | ''; candies: number | '' }
-export interface BoxState { status: string; q: string; sort: string; cmp: string[]; cmpLv: number }
+export interface BoxState { status: string; q: string; sort: string; cmp: string[]; cmpLv: number; view?: string; cols?: string[] }
 export interface PlanState { budget: number; status: string[]; defLv: number }
 export interface AutoState { goal: Goal; recipe: string; status: string[]; defLv: number }
 export interface Settings {
@@ -29,9 +31,11 @@ export interface Settings {
   cloud: { url: string; key: string };
   big: boolean; oneHand: boolean; lang: 'ja' | 'en';
   fontSize?: 's' | 'm' | 'l'; tabs?: string[]; hintsOff?: string[];
+  boxCap?: number; keepShots?: boolean;
   home: { order: string[]; hidden: string[] };
   reach: number;
 }
+export interface ResearchLog { id: string; date: string; field: number; rank: string; mons: string[]; note?: string }
 export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
 export interface SimPreset { id: string; nature: string; subs: string[]; seeds: number; evos: number }
 export interface ErrLog { t: number; msg: string; where: string }
@@ -41,12 +45,12 @@ export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; toastAct: ToastAct | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null; simPreset: SimPreset | null;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; research: ResearchLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null; simPreset: SimPreset | null;
   cloudState: { last: string; error: string; old?: boolean };
   kvUpd: Record<string, number>;
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd' | 'badges' | 'errors';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd', 'badges', 'errors'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd' | 'badges' | 'errors' | 'research';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd', 'badges', 'errors', 'research'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -87,6 +91,7 @@ const initial: AppState = {
   synced: { added: [], lastSync: '' },
   goals: [],             // 目標（ポケモンと目指すランク）
   weeks: [],             // カビゴン評価の週の記録
+  research: [],          // 睡眠リサーチの記録（出会ったポケモン）
   badges: {},            // 取った実績バッジ（ID → 取った時刻）
   errors: [],            // 起きたエラーの記録（この端末だけ）
   shared: null,          // 共有リンクで開いた個体
@@ -158,9 +163,14 @@ if (typeof window !== 'undefined') window.addEventListener('hashchange', () => {
 
 export const setCk = (patch: Partial<CheckerState>) => update('ck', patch);
 
+function attachShot(id: string) {
+  const url = takePendingShot();
+  if (url && state.settings.keepShots !== false) putShot(id, url);
+}
 export function saveRecord(last: RecordDraft, tags: string[]) {
   const rec = makeRecord(last, tags);
   setState(s => ({ records: [rec].concat(s.records) }));
+  attachShot(rec.id);
   return rec;
 }
 /** 保存した個体を、判定し直した結果で置きかえる（ID・保存した日・状態・タグはそのまま） */
@@ -170,10 +180,40 @@ export function replaceRecord(id: string, last: RecordDraft, tags?: string[]) {
   const fresh = makeRecord(last, tags && tags.length ? tags : old.tags || []);
   const rec: SavedRecord = { ...fresh, id: old.id, ts: old.ts, status: old.status, memo: fresh.memo || old.memo, curLv: fresh.curLv === '' || fresh.curLv === undefined ? old.curLv : fresh.curLv, upd: Date.now() };
   setState(s => ({ records: s.records.map(r => r.id === id ? rec : r) }));
+  attachShot(rec.id);
   return rec;
 }
 export function updateRecord(id: string, patch: Partial<SavedRecord>) {
+  const old = state.records.find(r => r.id === id);
   setState(s => ({ records: s.records.map(r => r.id === id ? Object.assign({}, r, patch, { upd: Date.now() }) : r) }));
+  // レベルが上がって新しいサブスキルが開いたら知らせる（打ち終わってから、打ちはじめる前のレベルと比べる）
+  if (old && 'curLv' in patch) {
+    if (!(id in lvBase)) lvBase[id] = Number(old.curLv) || 0;
+    clearTimeout(lvTimer[id]);
+    lvTimer[id] = setTimeout(() => {
+      const from = lvBase[id]; delete lvBase[id];
+      const rec = state.records.find(r => r.id === id);
+      if (!rec || !from) return; // はじめてレベルを入れたときは知らせない
+      const opened = newlyOpened(from, Number(rec.curLv) || 0);
+      if (!opened.length) return;
+      const i = opened[opened.length - 1];
+      const sub = (rec.subs || [])[i];
+      const over = missedSlots(rec).length > 0;
+      const msg = `${rec.memo || rec.pokemon}：Lv${SUB_LV[i]}で${i + 1}つ目のサブスキル${sub ? `「${sub}」` : ''}が開きました${over ? '。判定し直すと点数が変わります' : ''}`;
+      toast(msg, over ? { label: '見直す', run: () => { void import('../pages/Checker.tsx').then(m => m.reviewRecord(rec)); } } : undefined);
+    }, 1200);
+  }
+}
+const lvBase: Record<string, number> = {};
+const lvTimer: Record<string, ReturnType<typeof setTimeout>> = {};
+/** 睡眠リサーチの記録 */
+export function addResearch(log: Omit<ResearchLog, 'id'>) {
+  setState(s => ({ research: [{ ...log, id: 'rs' + Date.now().toString(36) }, ...s.research] }));
+}
+export function deleteResearch(id: string) {
+  const gone = state.research.filter(r => r.id === id);
+  setState(s => ({ research: s.research.filter(r => r.id !== id) }));
+  if (gone.length) toast('記録を消しました', { label: '元に戻す', run: () => setState(s => ({ research: [...gone, ...s.research].sort((a, b) => b.date.localeCompare(a.date)) })) });
 }
 // 削除した個体をもどす（同期でも新しいほうが残るよう、更新時刻を今にする）
 function restore(list: SavedRecord[]) {

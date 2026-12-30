@@ -10,6 +10,7 @@ type Prefs = Pick<AppState['settings'], 'home' | 'reach' | 'week' | 'event'>;
 const KV = {
   goals: { get: (s: AppState) => s.goals, set: (d: unknown): Partial<AppState> => ({ goals: d as AppState['goals'] }) },
   weeks: { get: (s: AppState) => s.weeks, set: (d: unknown): Partial<AppState> => ({ weeks: d as AppState['weeks'] }) },
+  research: { get: (s: AppState) => s.research, set: (d: unknown): Partial<AppState> => ({ research: d as AppState['research'] }) },
   badges: { get: (s: AppState) => s.badges, set: (d: unknown): Partial<AppState> => ({ badges: { ...(d as AppState['badges']), ...getState().badges } }) },
   prefs: {
     get: (s: AppState): Prefs => ({ home: s.settings.home, reach: s.settings.reach, week: s.settings.week, event: s.settings.event }),
@@ -18,7 +19,7 @@ const KV = {
 } as const;
 type KvName = keyof typeof KV;
 // 同期をはじめる前から入っていたもの（変えた時刻がない）も、サーバーが空なら送る
-const hasData = (k: KvName, s: AppState) => k === 'goals' ? s.goals.length > 0 : k === 'weeks' ? s.weeks.length > 0 : k === 'badges' ? Object.keys(s.badges).length > 0 : (s.settings.home.order.length > 0 || s.settings.home.hidden.length > 0 || s.settings.reach >= 0);
+const hasData = (k: KvName, s: AppState) => k === 'goals' ? s.goals.length > 0 : k === 'weeks' ? s.weeks.length > 0 : k === 'research' ? s.research.length > 0 : k === 'badges' ? Object.keys(s.badges).length > 0 : (s.settings.home.order.length > 0 || s.settings.home.hidden.length > 0 || s.settings.reach >= 0);
 const KV_NAMES = Object.keys(KV) as KvName[];
 const prefsChanged = (a: AppState, b: AppState) => a.settings.home !== b.settings.home || a.settings.reach !== b.settings.reach || a.settings.week !== b.settings.week || a.settings.event !== b.settings.event;
 export type SyncResult = { ok: true; count?: number; queued?: boolean } | { ok: false; error: string };

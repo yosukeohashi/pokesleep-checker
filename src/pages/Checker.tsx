@@ -10,6 +10,9 @@ import { runJudge } from '../lib/judgeClient.ts';
 import { readScreenshot, shrinkImage, type ShotResult } from '../lib/ai.ts';
 import { Card, Seg, Field, Switch, Btn, Note, Modal, Check, RankBadge } from '../components/ui.tsx';
 import { normalizeTags } from '../lib/storage.ts';
+import { capFor } from '../lib/unlock.ts';
+import { setPendingShot } from '../lib/shots.ts';
+import { parseSpoken } from '../lib/voice.ts';
 import { PokeAvatar, OfficialLink } from '../components/icons.tsx';
 import Result from './Result.tsx';
 import LevelSim from './LevelSim.tsx';
@@ -68,6 +71,12 @@ export function recordToCk(rec: SavedRecord, base: CheckerState = getState().ck)
     editId: ''
   });
   return ck;
+}
+/** サブスキルが開いた個体を、今のレベルを含む上限で判定し直す（上書き保存できる状態で開く） */
+export function reviewRecord(rec: SavedRecord) {
+  loadRecordToChecker(rec, true);
+  const lv = Number(rec.curLv) || 0;
+  if (lv) setCk({ cap: capFor(lv) });
 }
 export function loadRecordToChecker(rec: SavedRecord, edit = false) {
   const ck = recordToCk(rec);
@@ -207,7 +216,8 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
     const kq = toKatakana(q.trim());
     return (['berry', 'ingredient', 'skill', 'all'] as const).map(t => [t, M.pokemon.filter(p => p.type === t && (!kq || p.name.includes(kq)))] as const).filter(g => g[1].length);
   }, [q]);
-  const pick = (name: string) => setCk(pokemonPatch(name));
+  const pick = (name: string) => { setPendingShot(null); setCk(pokemonPatch(name)); };
+  const [voice, setVoice] = useState(false);
   const finals = inputPk ? M.evolution[inputPk.name] : null;
   const maxEvos = pk && pk.ev ? pk.ev.evos : 0;
   const maxSeed = pk && pk.ev ? pk.ev.sk.max - 1 : 0;
@@ -223,11 +233,13 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
       const img = await shrinkImage(file);
       const r = await readScreenshot(ai, img.b64, img.mime);
       setShot({ msg: applyScreenshot(r) });
+      setPendingShot(`data:${img.mime};base64,${img.b64}`);
     } catch (e) { setShot({ error: e instanceof Error ? e.message : String(e) }); }
   };
 
   return (
-    <Card id="cardPoke" title="ポケモン" actions={<Btn small kind="soft" onClick={() => ai.key ? fileRef.current?.click() : (toast('設定タブでAIのAPIキーを入れると使えます'), go('settings'))}>📷 スクショから入力</Btn>}>
+    <Card id="cardPoke" title="ポケモン" actions={<><Btn small kind="soft" onClick={() => setVoice(true)}>🎤 声・文字で</Btn><Btn small kind="soft" onClick={() => ai.key ? fileRef.current?.click() : (toast('設定タブでAIのAPIキーを入れると使えます'), go('settings'))}>📷 スクショから入力</Btn></>}>
+      {voice && <VoiceInput onClose={() => setVoice(false)} onDone={msg => { setVoice(false); setShot({ msg }); }} />}
       <input type="file" ref={fileRef} accept="image/*" multiple hidden onChange={e => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length > 1) setBatch(fs); else onShot(fs[0]); }} />
       {batch && <BatchShots files={batch} onClose={() => setBatch(null)} />}
       {shot && (shot.busy ? <Note><span className="spin" />画像を読み取り中…（10〜20秒ほどかかります）</Note>
@@ -336,6 +348,56 @@ export function shotPatch(base: CheckerState, r: ShotResult) {
   }
   return { patch, got, miss };
 }
+// 声や文字で入力：「エルフーン さみしがり おてスピS 食材S」のように言うだけ
+type SR = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+function getSR(): (new () => SR) | null {
+  const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+function VoiceInput({ onClose, onDone }: { onClose: () => void; onDone: (msg: ReactNode) => void }) {
+  const [text, setText] = useState('');
+  const [live, setLive] = useState(false);
+  const [err, setErr] = useState('');
+  const srRef = useRef<SR | null>(null);
+  const can = !!getSR();
+  useEffect(() => () => { srRef.current?.stop(); }, []);
+  const listen = () => {
+    const C = getSR(); if (!C) return;
+    if (live) { srRef.current?.stop(); return; }
+    const sr = new C();
+    sr.lang = 'ja-JP'; sr.interimResults = true; sr.continuous = true;
+    const base = text ? text + ' ' : '';
+    sr.onresult = e => { let s = ''; for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript; setText(base + s); };
+    sr.onend = () => setLive(false);
+    sr.onerror = e => { setLive(false); setErr(e.error === 'not-allowed' ? 'マイクが使えません。ブラウザの設定でマイクを許可してください' : '聞き取れませんでした。もう一度試すか、下の欄に打ってください'); };
+    srRef.current = sr; setErr(''); setLive(true); sr.start();
+  };
+  const p = useMemo(() => parseSpoken(text), [text]);
+  const apply = () => {
+    srRef.current?.stop();
+    const { patch, got, miss } = shotPatch(getState().ck, p);
+    setPendingShot(null);
+    setCk(patch);
+    onDone(<>入れました：{got.join('・') || 'なし'}{miss.length > 0 && <><br /><span className="bad">入らなかった項目：{miss.join('・')}</span></>}<br />食材・進化回数は自分で確かめてから「判定する」を押してください。</>);
+  };
+  return (
+    <Modal title="声・文字で入力" onClose={onClose}>
+      <p className="cap">例：「エルフーン さみしがり おてスピS 食材S スキル確率M レベル30」。サブスキルは解放の順（Lv10・25・50…）に言ってください。</p>
+      {can && <Btn kind={live ? 'danger' : 'primary'} onClick={listen}>{live ? '■ 止める' : '🎤 話す'}</Btn>}
+      {!can && <Note>このブラウザは声の入力に対応していません。キーボードのマイク（音声入力）で下の欄に入れても使えます。</Note>}
+      {err && <div className="error">{err}</div>}
+      <textarea className="voice-text" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="ここに話した言葉が入ります（打ってもOK）" aria-label="声・文字の入力" />
+      <div className="voice-parse">
+        <div><span>ポケモン</span><b>{p.pokemon || '—'}</b></div>
+        <div><span>性格</span><b>{p.nature || '—'}</b></div>
+        <div><span>レベル</span><b>{p.level || '—'}</b></div>
+        <div className="wide"><span>サブスキル</span><b>{(p.subskills || []).filter(Boolean).join('・') || '—'}</b></div>
+      </div>
+      <div className="row-btns"><Btn kind="ghost" onClick={onClose}>やめる</Btn><Btn kind="primary" disabled={!p.pokemon && !p.nature && !p.subskills} onClick={apply}>入力欄に入れる</Btn></div>
+    </Modal>
+  );
+}
+
 function applyScreenshot(r: ShotResult) {
   const { patch, got, miss } = shotPatch(getState().ck, r);
   setCk(patch);
@@ -497,7 +559,7 @@ function OptionsCard({ ck }: { ck: CheckerState }) {
 }
 
 // 何枚かのスクショをまとめて読み取り・判定して、残すものだけ保存する
-interface BatchRow { name: string; url: string; status: 'wait' | 'busy' | 'ok' | 'ng'; msg?: string; ck?: CheckerState; res?: JudgeResult; advice?: KeepAdvice; keep: boolean }
+interface BatchRow { name: string; url: string; img?: string; status: 'wait' | 'busy' | 'ok' | 'ng'; msg?: string; ck?: CheckerState; res?: JudgeResult; advice?: KeepAdvice; keep: boolean }
 function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) {
   const ai = useStore(s => s.settings.ai);
   const [rows, setRows] = useState<BatchRow[]>(() => files.map(f => ({ name: f.name, url: URL.createObjectURL(f), status: 'wait', keep: false })));
@@ -521,7 +583,7 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
         if (!ck.nature) throw new Error('性格が読み取れませんでした');
         const res = await runJudge(buildCtx(ck));
         const advice = keepAdvice(res.record, getState().records);
-        patchRow(i, { status: 'ok', ck, res, advice, keep: advice.kind !== 'low', msg: miss.length ? '読み取れなかった項目：' + miss.join('・') : '' });
+        patchRow(i, { status: 'ok', img: `data:${img.mime};base64,${img.b64}`, ck, res, advice, keep: advice.kind !== 'low', msg: miss.length ? '読み取れなかった項目：' + miss.join('・') : '' });
       } catch (e) {
         patchRow(i, { status: 'ng', msg: e instanceof Error ? e.message : String(e) });
       }
@@ -532,7 +594,7 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
   const okRows = rows.filter(r => r.status === 'ok');
   const save = () => {
     const pick = rows.filter(r => r.status === 'ok' && r.keep && r.res);
-    pick.forEach(r => saveRecord(r.res!.record, []));
+    pick.forEach(r => { setPendingShot(r.img || null); saveRecord(r.res!.record, []); });
     toast(`${pick.length}匹を保存しました`);
     rows.forEach(r => URL.revokeObjectURL(r.url));
     onClose();

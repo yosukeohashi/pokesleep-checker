@@ -6,6 +6,7 @@ import { setCk, go, addToTeam, openGrow, toast } from '../lib/store.ts';
 import { Card, Seg, Check, Note, Empty, Badge, Meter, Chip, TYPE_COLOR } from '../components/ui.tsx';
 import { PokeAvatar, BerryIcon, ingIcon, OfficialLink, IconLegend } from '../components/icons.tsx';
 import { pokemonPatch } from './Checker.tsx';
+import { FieldRecCard } from '../components/FieldRec.tsx';
 import type { EvPoke } from '../lib/types.ts';
 
 type SortKey = 'all' | 'berry' | 'ingredient' | 'skill' | 'freq';
@@ -113,6 +114,8 @@ export function Field() {
   const rows = XT.dexRows(50).filter(r => XT.isFinal(r.p) && set.has(r.p.ev.berry)).sort((a, b) => b.e.berryE - a.e.berryE);
   const cls = (n: string) => n.startsWith('ノーマル') ? 'r-normal' : n.startsWith('スーパー') ? 'r-super' : n.startsWith('ハイパー') ? 'r-hyper' : 'r-master';
   return (
+    <>
+    <FieldRecCard />
     <Card title="フィールド情報" wide>
       <select value={idx} onChange={e => setIdx(Number(e.target.value))} aria-label="フィールド">{M.extra.islands.map((s, i) => <option key={s.name} value={i}>{s.name}</option>)}</select>
       <h3 className="sec-title"><span>好きなきのみ（エナジー2倍）</span></h3>
@@ -142,5 +145,6 @@ export function Field() {
       <div className="rank-grid">{isl.th.map((v, i) => { const n = M.extra.rankNames[i]; return <div key={i} className={cls(n)}><b>{n}</b>{nf(v)}</div>; })}</div>
       <Note>出典：Neroli's Lab（旧Sleep API）。1週間の睡眠リサーチでカビゴンに集めたエナジーの合計です。</Note>
     </Card>
+    </>
   );
 }

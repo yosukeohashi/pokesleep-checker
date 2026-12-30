@@ -10,6 +10,7 @@ import { scoreOf } from './SavedList.tsx';
 import { loadRecordToChecker, recordToCk, buildCtx } from './Checker.tsx';
 import { runJudge } from '../lib/judgeClient.ts';
 import { shareUrl } from '../lib/insights.ts';
+import { getShot, delShot } from '../lib/shots.ts';
 import Explain from '../components/Explain.tsx';
 import type { GrowthRow } from '../components/charts.tsx';
 import type { EvalType, EvResult, SavedRecord, StatKey } from '../lib/types.ts';
@@ -129,6 +130,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
         </Card>
 
         {!shared && <ItemSim rec={rec} lv={lv} />}
+        {!shared && <ShotView id={rec.id} />}
 
         <Card title="レベルごとの1日の期待値" wide>
           <div className="legend"><span><i style={{ background: 'var(--berry)' }} />きのみ</span><span><i style={{ background: 'var(--ing)' }} />食材</span><span><i style={{ background: 'var(--skill)' }} />スキル（評価値）</span><span><i className="dash-i" />基準個体の合計</span></div>
@@ -289,6 +291,24 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
         </div>
         <p className="cap">期待値はLv{lv}（上のスライダー）で、総合点・ランクは判定と同じ基準で計算しています。上書き保存は、実際にアイテムを使ったあとに押してください。</p>
       </> : <p className="muted">ミント・たね・進化を選ぶと、今の個体とくらべてどれだけ変わるかが出ます。</p>}
+    </Card>
+  );
+}
+
+// 読み取りに使ったスクショ（端末に残っていれば）
+function ShotView({ id }: { id: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    let on = true;
+    void getShot(id).then(s => { if (on) setUrl(s ? s.url : null); });
+    return () => { on = false; };
+  }, [id]);
+  if (!url) return null;
+  return (
+    <Card title="読み取りに使った画像" sub="この端末だけに保存">
+      <button type="button" className={`shot-thumb ${big ? 'big' : ''}`} onClick={() => setBig(!big)} aria-label={big ? '画像を小さくする' : '画像を大きくする'}><img src={url} alt="保存したときのスクショ" /></button>
+      <div className="btn-line"><Btn small kind="ghost" onClick={() => { void delShot(id).then(() => { setUrl(null); toast('画像を消しました'); }); }}>この画像を消す</Btn></div>
     </Card>
   );
 }

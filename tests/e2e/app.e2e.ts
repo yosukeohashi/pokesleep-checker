@@ -65,7 +65,7 @@ test('使いやすさの点検（axe：重大・深刻なし）', async ({ page 
   await judge(page, 'えるふーん', ['食材確率アップM'], 'ひかえめ');
   await page.getByRole('button', { name: '保存する' }).click();
   const found: string[] = [];
-  for (const h of ['home', 'checker', 'team', 'config', 'dex', 'box', 'cook', 'grow', 'field', 'dict']) {
+  for (const h of ['home', 'checker', 'team', 'config', 'dex', 'box', 'cook', 'grow', 'field', 'dict', 'research', 'items']) {
     await page.goto('#' + h);
     await page.waitForTimeout(900);
     await page.addScriptTag({ content: axeSrc });
@@ -197,7 +197,7 @@ test('見やすさ：結果の板・たたむカード・文字の大きさ・�
   // ダークでも文字と背景の差が足りている
   await page.emulateMedia({ colorScheme: 'dark' });
   const found: string[] = [];
-  for (const h of ['home', 'checker', 'box', 'items', 'dex', 'cook']) {
+  for (const h of ['home', 'checker', 'box', 'items', 'dex', 'cook', 'research', 'grow']) {
     await page.goto('#' + h);
     await page.waitForTimeout(900);
     await page.addScriptTag({ content: axeSrc });
@@ -208,5 +208,82 @@ test('見やすさ：結果の板・たたむカード・文字の大きさ・�
     found.push(...res.map(x => '#' + h + ' ' + x));
   }
   expect(found).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('第3弾：声で入力・サブスキル解放・表・整理・育成のまとめ・リサーチ・フィールドのおすすめ', async ({ page }) => {
+  const errors = errorsOf(page);
+  // 声・文字で入力
+  await page.goto('#checker');
+  await page.getByRole('button', { name: '🎤 声・文字で' }).click();
+  await page.getByLabel('声・文字の入力').fill('エルフーン さみしがり おてスピS 食材確率S スキル確率M');
+  await expect(page.locator('.voice-parse')).toContainText('おてつだいスピードS・食材確率アップS・スキル確率アップM');
+  await page.getByRole('button', { name: '入力欄に入れる' }).click();
+  await expect(page.locator('.nature-grid button.on, .nature-grid button[aria-pressed="true"]').first()).toContainText('さみしがり');
+  // Lv50までで判定して保存（3匹：同じポケモンで整理の候補ができる）
+  await page.locator('.seg button', { hasText: 'Lv50まで' }).first().click();
+  await page.locator('#checkBtn').click();
+  await expect(page.locator('#result .rank-big')).toBeAttached({ timeout: 20_000 });
+  await page.getByRole('button', { name: '保存する', exact: true }).click();
+  for (const nat of ['おくびょう', 'ずぶとい']) {
+    await judge(page, 'えるふーん', [], nat);
+    await page.getByRole('button', { name: '保存する', exact: true }).click();
+  }
+  // 手持ち：Lvを入れると、開いたサブスキルを知らせる
+  await page.goto('#box');
+  const first = page.locator('.rec-card', { hasText: 'さみしがり' });
+  await first.getByLabel(/いまのレベル/).fill('70');
+  await page.waitForTimeout(1500);
+  await first.getByLabel(/いまのレベル/).fill('75');
+  await expect(page.locator('.toast')).toContainText('4つ目のサブスキル', { timeout: 5000 });
+  await expect(first.locator('.review-line')).toBeVisible();
+  // 表で比べる
+  await page.locator('.seg button', { hasText: '表で比べる' }).click();
+  await expect(page.locator('.box-tbl tbody tr')).toHaveCount(3);
+  await page.locator('.th-btn', { hasText: '総合点' }).click();
+  await expect(page.locator('.box-tbl th[aria-sort]')).toHaveCount(1);
+  await page.locator('.seg button', { hasText: 'カードで見る' }).click();
+  // ボックス整理
+  await page.locator('#cardCleanup .fold-btn').click();
+  await expect(page.locator('.cut-row').first()).toBeVisible();
+  // 育成中のまとめ
+  const second = page.locator('.rec-card', { hasText: 'おくびょう' });
+  await second.getByLabel('状態').selectOption('育成中');
+  await second.getByLabel(/いまのレベル/).fill('20');
+  await page.waitForTimeout(300);
+  await page.goto('#grow');
+  await expect(page.locator('.grow-order li')).toHaveCount(1);
+  // 見直す → 上限Lv80で開く
+  await page.goto('#box');
+  await page.locator('.rec-card', { hasText: 'さみしがり' }).getByRole('button', { name: '見直す' }).click();
+  await expect(page.locator('.edit-banner')).toBeVisible();
+  // チームに入れてから、リサーチを記録 → フィールドのおすすめ
+  await page.goto('#box');
+  await page.locator('.rec-card').first().getByRole('button', { name: 'チームに入れる' }).click();
+  await page.goto('#research');
+  await page.getByLabel('出会ったポケモンを名前で探す').fill('ぴかちゅう');
+  await page.getByLabel('出会ったポケモンを名前で探す').press('Enter');
+  await page.getByRole('button', { name: '記録する' }).click();
+  await expect(page.locator('.rs-row')).toHaveCount(1);
+  await expect(page.locator('.rs-mon').first()).toContainText('ピカチュウ');
+  await expect(page.locator('.frec-best b').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('読み取りに使ったスクショを個体と一緒に残す（AIの返事はテスト用の作り物）', async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto('#checker');
+  await page.evaluate(() => { const k = 'pks2_settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.ai = { provider: 'gemini', key: 'test-key', model: '' }; localStorage.setItem(k, JSON.stringify(s)); });
+  await page.route('https://generativelanguage.googleapis.com/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ pokemon: 'エルフーン', level: 30, nature: 'さみしがり', subskills: ['おてつだいスピードS', '食材確率アップS', null, null, null], ingredients: null, skillLevel: null }) }] } }] }) }));
+  await page.reload();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  await page.locator('#cardPoke input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#cardPoke .callout')).toContainText('読み取りました');
+  await page.locator('#checkBtn').click();
+  await expect(page.locator('#result .rank-big')).toBeAttached({ timeout: 20_000 });
+  await page.getByRole('button', { name: '保存する', exact: true }).click();
+  await page.goto('#box');
+  await page.locator('.rec-card .hd').first().click();
+  await expect(page.locator('.shot-thumb img')).toBeVisible();
   expect(errors).toEqual([]);
 });

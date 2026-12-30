@@ -14,6 +14,9 @@ import { Donut, BarList, HistoryChart, WeekChart, type HistPoint } from '../comp
 import { PokeAvatar, BerryIcon } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
 import { useTeamResult } from './Team.tsx';
+import { reviewRecord } from './Checker.tsx';
+import { missedSlots } from '../lib/unlock.ts';
+import { FieldRecCard } from '../components/FieldRec.tsx';
 import type { SavedRecord } from '../lib/types.ts';
 import type { MemberResult } from '../lib/extras.ts';
 
@@ -23,14 +26,15 @@ const MILESTONES: [number, string][] = [[10, 'サブスキル1つ目'], [25, '�
 export const HOME_CARDS: [string, string][] = [
   ['history', '厳選の記録'], ['box', '手持ちのまとめ'], ['collect', '図鑑のうめ具合'], ['team', 'チームの成果'], ['reach', 'カビゴン評価の目標'],
   ['goals', '目標'], ['grow', '育成の次の一手'], ['items', 'アイテムの使い先'], ['evo', '進化させたときの伸び'],
+  ['fieldrec', '今週のフィールドのおすすめ'], ['review', 'サブスキルが開いた個体'], ['cleanup', 'ボックス整理'], ['research', 'リサーチの記録'],
   ['field', '今週のフィールド向け'], ['wanted', '狙うべきポケモン'], ['weeks', '週の記録'], ['badges', '実績'], ['timeline', '手持ちの年表'], ['news', '新しく増えたポケモン'], ['recent', '最近の判定']
 ];
 const WIDE = new Set(['history']);
 // ホームを3つに分けて、1回に見るカードを少なくする
 export const HOME_SECS: { id: string; name: string; cards: string[] }[] = [
-  { id: 'sum', name: 'まとめ', cards: ['box', 'grow', 'items', 'evo', 'goals', 'recent'] },
-  { id: 'team', name: 'チーム', cards: ['team', 'reach', 'field', 'wanted', 'weeks'] },
-  { id: 'log', name: '記録', cards: ['history', 'collect', 'badges', 'timeline', 'news'] }
+  { id: 'sum', name: 'まとめ', cards: ['box', 'review', 'grow', 'items', 'evo', 'cleanup', 'goals', 'recent'] },
+  { id: 'team', name: 'チーム', cards: ['team', 'fieldrec', 'reach', 'field', 'wanted', 'weeks'] },
+  { id: 'log', name: '記録', cards: ['history', 'research', 'collect', 'badges', 'timeline', 'news'] }
 ];
 const SEC_KEY = 'pks2_homeSec';
 
@@ -103,6 +107,9 @@ export default function Home() {
   const [syncing, setSyncing] = useState(false);
   const [edit, setEdit] = useState(false);
   const [report, setReport] = useState<string | null>(null);
+  const research = useStore(s => s.research);
+  const boxCap = useStore(s => s.settings.boxCap || 0);
+  const reviews = useMemo(() => records.map(r => ({ r, m: missedSlots(r) })).filter(x => x.m.length), [records]);
   const [sec, setSecRaw] = useState(() => { try { return localStorage.getItem(SEC_KEY) || 'sum'; } catch { return 'sum'; } });
   const setSec = (id: string) => { setSecRaw(id); try { localStorage.setItem(SEC_KEY, id); } catch { /* 保存できなくても動く */ } };
   const open = (id: string) => setState({ dash: id });
@@ -422,6 +429,28 @@ export default function Home() {
       </div>
       <p className="cap">手持ち全員について、ミント・サブスキルのたね・メインスキルのたねを使ったときの期待値の伸び（評価した型・今のレベル）を比べ、伸びが大きい順に並べています。</p>
     </> : <p className="muted">{records.length ? '今の手持ちには、アイテムで大きく伸びる個体がありません。' : '個体を保存すると、アイテムを誰に使うと一番伸びるかを出します。'}</p>,
+    fieldrec: () => hasTeam && <FieldRecCard home />,
+    review: () => reviews.length > 0 && <>
+      <div className="uses" role="group">
+        {reviews.slice(0, 5).map(({ r, m }) => <div key={r.id} {...act(() => reviewRecord(r))}>
+          <span className="use-k unlock">🔓 Lv{m[m.length - 1].lv}</span>
+          <span className="use-b"><b>{r.inputName || r.pokemon}{r.memo && <small>｜{r.memo}</small>}</b><small>{m.map(x => x.sub || `${x.i + 1}つ目`).join('・')}が点数に入っていません</small></span>
+          <span className="use-g"><small>見直す ›</small></span>
+        </div>)}
+      </div>
+      <p className="cap">今のレベルで開いているサブスキルが、保存したときの判定の上限（{reviews[0] && reviews[0].r.capLabel}など）より後にある個体です。押すと上限を上げて判定し直せます。</p>
+    </>,
+    cleanup: () => boxCap > 0 && records.length >= boxCap * 0.9 && <>
+      <div className="cap-bar"><i style={{ width: Math.min(100, records.length / boxCap * 100) + '%' }} className={records.length > boxCap ? 'over' : 'near'} /></div>
+      <p>ボックスが <b>{records.length} / {boxCap}匹</b> です。手持ちの「ボックス整理の提案」で、逃がしてもよい個体を理由つきで出しています。</p>
+    </>,
+    research: () => research.length > 0 && <>
+      <div className="hist-stats">
+        <span>記録<b>{research.length}</b>回</span>
+        <span>出会った<b>{research.reduce((a, l) => a + l.mons.length, 0)}</b>匹</span>
+        <span>種類<b>{new Set(research.flatMap(l => l.mons)).size}</b>種</span>
+      </div>
+    </>,
     evo: () => evos.length ? <>
       <div className="uses" role="group">
         {evos.map((x, i) => <div key={i} {...act(() => open(x.rec.id))}>
@@ -515,6 +544,10 @@ export default function Home() {
     badges: { sub: `${BADGES.filter(b => badges[b.id] || nowIds.includes(b.id)).length}／${BADGES.length}` },
     timeline: { sub: `${timeline.length}件` },
     recent: { more: ['個体値', () => go('checker')] },
+    fieldrec: { more: ['リサーチ', () => go('research')] },
+    review: { sub: `${reviews.length}匹` },
+    cleanup: { more: ['手持ち', () => go('box')] },
+    research: { more: ['記録する', () => go('research')] },
     collect: { sub: `${collect.have}／${collect.total}種`, more: ['図鑑', () => go('dex')] }
   };
   const secCards = new Set(HOME_SECS.find(s => s.id === sec)?.cards || HOME_SECS[0].cards);

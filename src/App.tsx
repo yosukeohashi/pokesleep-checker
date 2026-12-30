@@ -15,6 +15,7 @@ const Box = lazy(() => import('./pages/Box.tsx'));
 const Dict = lazy(() => import('./pages/Dict.tsx'));
 const Settings = lazy(() => import('./pages/Settings.tsx'));
 const Items = lazy(() => import('./pages/Items.tsx'));
+const Research = lazy(() => import('./pages/Research.tsx'));
 import Dashboard from './pages/Dashboard.tsx';
 import UpdateBar from './components/UpdateBar.tsx';
 import Palette from './components/Palette.tsx';
@@ -32,11 +33,12 @@ const I: Record<string, ReactElement> = {
   box: <><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" /></>,
   field: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
   dict: <><path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z" /><path d="M4 20a2 2 0 0 0 2 1h13v-3M9 8h6" /></>,
+  research: <><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /><path d="M8 10.5h5M10.5 8v5" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>
 };
 export const PAGES: [string, string, ComponentType][] = [
   ['home', 'ホーム', Home], ['checker', '個体値', Checker], ['dex', '図鑑', Dex], ['team', 'チーム', Team], ['cook', '料理', Cook], ['grow', '育成', Grow],
-  ['box', '手持ち', Box], ['items', 'アイテム', Items], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
+  ['box', '手持ち', Box], ['items', 'アイテム', Items], ['research', 'リサーチ', Research], ['field', 'フィールド', Field], ['dict', '辞典', Dict], ['settings', '設定', Settings]
 ];
 
 // スマホの下のタブに出すページ（残りは「その他」）。設定で選べる
@@ -47,6 +49,7 @@ const HINTS: Record<string, string> = {
   checker: 'ポケモン・サブスキル・性格を入れて「判定する」。📷 スクショからも入力できます。',
   box: '保存した個体の一覧です。状態（育成中・控えなど）とレベルを入れると、ほかのページの提案が正確になります。',
   team: '5匹を選ぶと、1日のエナジーと1週間のカビゴン評価の予測が出ます。',
+  research: '朝のリサーチで出会ったポケモンを記録すると、どこで出やすいかと、今週のおすすめのフィールドが出ます。',
   items: 'ミント・サブスキルのたね・メインスキルのたね・進化を、誰に使うと一番伸びるかを並べます。',
   dex: 'ポケモンを調べたり、強い順に並べたりできます。',
   cook: '料理の候補と、作れる料理を出します。',
