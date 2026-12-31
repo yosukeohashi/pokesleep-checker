@@ -599,11 +599,10 @@ export function fmtTop(p: number | string | null | undefined) {
   if (p === '' || p === undefined || p === null) return '';
   return Number(p) < 0.1 ? '0.1%未満' : `${p}%`;
 }
-/** 上位％を、ふつうの人が読み違えない言い方に。半分より下は「下位◯%」と書く（99.2% → 下位0.8%） */
+/** 上位％の表示（いつも「上位◯%」で書く） */
 export function topText(p: number | string | null | undefined) {
   if (p === '' || p === undefined || p === null || isNaN(Number(p))) return '';
-  const n = Number(p);
-  return n <= 50 ? `上位${fmtTop(n)}` : `下位${Math.max(0.1, Math.round((100 - n) * 10) / 10)}%`;
+  return `上位${fmtTop(Number(p))}`;
 }
 export function fmtTime(sec: number) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.round(sec % 60);
