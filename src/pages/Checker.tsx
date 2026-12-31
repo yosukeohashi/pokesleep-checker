@@ -1,10 +1,10 @@
 // 個体値チェッカー（入力）
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, E, judgePokemon, toKatakana } from '../lib/master.ts';
-import { STAT_KEYS, STAT_LABEL, STAT_SHORT, TYPE_LABEL, TYPE_SHORT, RANK_JP, RANK_COLOR, fmtTime, fmtTop, type JudgeResult } from '../lib/engine.ts';
+import { STAT_KEYS, STAT_LABEL, STAT_SHORT, TYPE_LABEL, TYPE_SHORT, RANK_JP, RANK_COLOR, fmtTime, fmtTop, type JudgeResult, topText } from '../lib/engine.ts';
 import { keepAdvice, type KeepAdvice } from '../lib/insights.ts';
 import { buzz } from '../lib/feel.ts';
-import { useStore, setCk, setState, getState, toast, defaultChecker, go, saveRecord, type CheckerState } from '../lib/store.ts';
+import { useStore, setCk, setState, getState, toast, defaultChecker, go, saveRecord, replaceRecord, markJudgedSaved, type CheckerState } from '../lib/store.ts';
 import type { Ctx, IngAmount, Pokemon, SavedRecord, Specialty, StatKey } from '../lib/types.ts';
 import { runJudge } from '../lib/judgeClient.ts';
 import { readScreenshot, shrinkImage, type ShotResult } from '../lib/ai.ts';
@@ -61,16 +61,40 @@ export function recordToCk(rec: SavedRecord, base: CheckerState = getState().ck)
   const ck: CheckerState = { ...base, ...patch };
   const slots = slotsFor(ck);
   const find = (k: number, nm: string) => Math.max(0, (slots[k] || []).findIndex(o => nm && String(nm).indexOf(o.n) === 0));
+  const style = M.playStyles.find(s => s.label === rec.styleLabel);
+  const capM = String(rec.capLabel || '').match(/(\d+)/);
   Object.assign(ck, {
+    plan: rec.type || 'auto',
+    cap: capM && M.caps.some(c => c.lv === Number(capM[1])) ? Number(capM[1]) : ck.cap,
+    style: style ? style.key : ck.style,
     sel: [0, find(1, rec.ing30), find(2, rec.ing60)],
     subs: ([...(rec.subs || []), null, null, null, null, null] as (string | null)[]).slice(0, 5).map(n => n && E.subByName(n) ? n : null),
-    nature: M.natures.some(n => n.name === rec.nature) ? rec.nature : '',
+    // まっしろミント済みは補正なしの性格で判定する（保存するときに元の名前とミント済みを戻す）
+    nature: rec.minted ? NEUTRAL_NAME : M.natures.some(n => n.name === rec.nature) ? rec.nature : '',
     target: rec.target || '', curLv: rec.curLv === undefined ? '' : String(rec.curLv), nick: rec.memo || '',
     evos: rec.evos !== '' && rec.evos !== undefined ? Number(rec.evos) || 0 : ck.evos,
     seeds: rec.seeds !== '' && rec.seeds !== undefined ? Number(rec.seeds) || 0 : 0,
     editId: ''
   });
   return ck;
+}
+const NEUTRAL_NAME = (M.natures.find(n => !n.up) || M.natures[0]).name;
+/** アイテムを使う前と後を、保存したときと同じ条件（型・上限・プレイスタイル）で判定し直す */
+// 使う前の判定は、同じ個体なら1回だけ（アイテムのページで何十件も比べるとき速くなる）
+const beforeCache = new Map<string, Promise<JudgeResult>>();
+export async function judgeItemUse(rec: SavedRecord, mod: SavedRecord) {
+  const base = defaultChecker();
+  const c0 = recordToCk(rec, base), c1 = recordToCk(mod, base);
+  if (!c0 || !c1) return null;
+  const k = `${rec.id}:${rec.upd || rec.ts || 0}`;
+  let pa = beforeCache.get(k);
+  if (!pa) { pa = runJudge(buildCtx(c0)); beforeCache.set(k, pa); pa.catch(() => beforeCache.delete(k)); }
+  const [a, b] = await Promise.all([pa, runJudge(buildCtx(c1))]);
+  return { a, b };
+}
+/** アイテムを使った内容で上書き保存（ミント済みなら元の性格の名前とミント済みを残す） */
+export function saveItemUse(rec: SavedRecord, mod: SavedRecord, b: JudgeResult) {
+  return replaceRecord(rec.id, b.record, undefined, mod.minted ? { nature: rec.nature, minted: true } : undefined);
 }
 /** サブスキルが開いた個体を、今のレベルを含む上限で判定し直す（上書き保存できる状態で開く） */
 export function reviewRecord(rec: SavedRecord) {
@@ -79,6 +103,7 @@ export function reviewRecord(rec: SavedRecord) {
   if (lv) setCk({ cap: capFor(lv) });
 }
 export function loadRecordToChecker(rec: SavedRecord, edit = false) {
+  setPendingShot(null);
   const ck = recordToCk(rec);
   if (!ck) { toast('ポケモンが見つかりませんでした'); return; }
   setState({ ck: { ...ck, editId: edit ? rec.id : '' }, judged: null, dash: null });
@@ -151,7 +176,7 @@ export default function Checker() {
         <LevelSim ck={ck} pk={pk} />
         <OptionsCard ck={ck} />
         {err && <div className="error" role="alert">{err}</div>}
-        <button type="button" className="btn primary big" id="checkBtn" onClick={check} disabled={busy}>{busy ? '計算中…' : '判定する'}</button>
+        <button type="button" className="btn primary big" id="checkBtn" onClick={() => { if (!busy) check(); }} aria-disabled={busy} aria-busy={busy}>{busy ? '計算中…' : '判定する'}</button>
       </div>
       <div className="ck-side" ref={resultRef}>
         {judged && <Result judged={judged} stale={stale} onRecheck={check} busy={busy} />}
@@ -173,7 +198,14 @@ export default function Checker() {
 function ResultPeek({ judged, editing, onClose, onMore }: { judged: NonNullable<ReturnType<typeof getState>['judged']>; editing: boolean; onClose: () => void; onMore: () => void }) {
   const r = judged.r;
   const ck = useStore(s => s.ck);
-  const [saved, setSaved] = useState(false);
+  // 出たら板にフォーカスし（読み上げで結果が分かるように）、Esc で閉じる
+  const peekRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    peekRef.current?.focus({ preventScroll: true });
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.modal, .pal, .dash')) onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
   // スクロールして結果のランクが見えたら閉じる（判定した直後は閉じない）
   useEffect(() => {
     const el = document.querySelector('#result .main-score');
@@ -184,18 +216,19 @@ function ResultPeek({ judged, editing, onClose, onMore }: { judged: NonNullable<
     const t = setTimeout(() => window.addEventListener('scroll', arm, { passive: true }), 700);
     return () => { clearTimeout(t); window.removeEventListener('scroll', arm); io.disconnect(); };
   }, [onClose]);
+  const saved = !!judged.saved;
   const save = () => {
+    if (saved) return;
     saveRecord(r.record, normalizeTags(ck.saveTags.concat(normalizeTags(ck.tagInput))));
+    markJudgedSaved();
     setCk({ saveTags: [], tagInput: '' });
-    toast('保存しました');
-    setSaved(true);
   };
   return (
-    <div className="peek" role="dialog" aria-label="判定結果">
+    <div className="peek" role="dialog" aria-label="判定結果" ref={peekRef} tabIndex={-1}>
       <button type="button" className="peek-x" onClick={onClose} aria-label="結果の板を閉じる">×</button>
       <div className="peek-main">
         <RankBadge rank={r.rankObj.rank} size="lg" />
-        <div className="peek-t"><b>{r.record.pokemon}</b><span><span className="num-m">{r.total}</span>点・上位<span className="num-m">{fmtTop(r.topPct)}</span></span><small>{r.style.label}の基準で{r.verdict.label}</small></div>
+        <div className="peek-t"><b>{r.record.pokemon}</b><span><span className="num-m">{r.total}</span>点・<span className="num-m">{topText(r.topPct)}</span></span><small>{r.style.label}の基準で{r.verdict.label}</small></div>
       </div>
       <div className="peek-btns">
         <Btn kind="soft" onClick={onMore}>くわしく見る</Btn>
@@ -219,6 +252,8 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
   const pick = (name: string) => { setPendingShot(null); setCk(pokemonPatch(name)); };
   const [voice, setVoice] = useState(false);
   const finals = inputPk ? M.evolution[inputPk.name] : null;
+  const kq0 = toKatakana(q.trim());
+  const qHits = kq0 ? M.pokemon.filter(p => p.name.includes(kq0)).sort((a, b) => (a.name === kq0 ? -1 : b.name === kq0 ? 1 : a.name.indexOf(kq0) - b.name.indexOf(kq0) || a.name.length - b.name.length)) : [];
   const maxEvos = pk && pk.ev ? pk.ev.evos : 0;
   const maxSeed = pk && pk.ev ? pk.ev.sk.max - 1 : 0;
   const cat = M.skillCats[pk ? pk.cat : 'other'];
@@ -252,8 +287,14 @@ function PokemonCard({ ck, pk, inputPk }: CkProps & { inputPk: Pokemon | null })
               setQ(e.target.value);
               const kq = toKatakana(e.target.value.trim());
               const hit = kq ? M.pokemon.filter(p => p.name.includes(kq)) : [];
-              if (hit.length === 1) pick(hit[0].name);
+              // 1匹だけ、または名前がぴったり同じなら、そのポケモンを選ぶ
+              const exact = hit.find(p => p.name === kq);
+              if (exact) pick(exact.name); else if (hit.length === 1) pick(hit[0].name);
             }} />
+          {qHits.length > 1 && qHits.length <= 12 && !qHits.some(p => p.name === ck.poke) && <div className="chip-row q-hits" role="group" aria-label="名前が合うポケモン">
+            {qHits.map(p => <button type="button" key={p.name} className="chip" onClick={() => pick(p.name)}><PokeAvatar p={p} size={18} />{p.name}</button>)}
+          </div>}
+          {q.trim() && !qHits.length && <p className="cap">見つかりません。おてつだいをするポケモンだけ選べます（ひらがな・カタカナどちらでも探せます）。</p>}
           <select value={ck.poke} onChange={e => pick(e.target.value)} aria-label="ポケモン">
             <option value="">{groups.length ? '（その他・得意を手動で選ぶ）' : '該当なし'}</option>
             {groups.map(([t, list]) => (
@@ -565,7 +606,14 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
   const [rows, setRows] = useState<BatchRow[]>(() => files.map(f => ({ name: f.name, url: URL.createObjectURL(f), status: 'wait', keep: false })));
   const [running, setRunning] = useState(false);
   const started = useRef(false);
-  const patchRow = (i: number, p: Partial<BatchRow>) => setRows(rs => rs.map((r, k) => k === i ? { ...r, ...p } : r));
+  const stopped = useRef(false);
+  const urls = useRef<string[]>([]);
+  const patchRow = (i: number, p: Partial<BatchRow>) => { if (!stopped.current) setRows(rs => rs.map((r, k) => k === i ? { ...r, ...p } : r)); };
+  // 閉じたら残りの読み取りを止めて、画像のURLを片づける
+  useEffect(() => {
+    urls.current = rows.map(r => r.url);
+    return () => { stopped.current = true; urls.current.forEach(u => URL.revokeObjectURL(u)); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async () => {
     if (started.current) return;
     started.current = true;
@@ -573,6 +621,7 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
     const cur = getState().ck;
     const base: CheckerState = { ...defaultChecker(), style: cur.style, energy: cur.energy, skillAssume: cur.skillAssume, medal: cur.medal, opts: cur.opts, cap: cur.cap };
     for (let i = 0; i < files.length; i++) {
+      if (stopped.current) return;
       patchRow(i, { status: 'busy' });
       try {
         const img = await shrinkImage(files[i]);
@@ -596,12 +645,11 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
     const pick = rows.filter(r => r.status === 'ok' && r.keep && r.res);
     pick.forEach(r => { setPendingShot(r.img || null); saveRecord(r.res!.record, []); });
     toast(`${pick.length}匹を保存しました`);
-    rows.forEach(r => URL.revokeObjectURL(r.url));
     onClose();
   };
   const open = (r: BatchRow) => { if (r.ck) { setCk(r.ck); setState({ judged: null }); onClose(); toast('チェッカーに入れました。「判定する」で結果をくわしく見られます'); } };
   return (
-    <Modal title={`スクショ${files.length}枚をまとめて判定`} onClose={() => { if (!running) onClose(); }}>
+    <Modal title={`スクショ${files.length}枚をまとめて判定`} onClose={onClose}>
       <Note>{running ? <><span className="spin" />読み取り中…（1枚10〜20秒）</> : '読み取りが終わりました。残す個体にチェックを入れて保存してください。'} 進化回数とメインスキルのたねは0として判定しています。</Note>
       <div className="batch">
         {rows.map((r, i) => (
@@ -609,13 +657,13 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
             <img src={r.url} alt="" />
             <div className="b-body">
               {r.status === 'ok' && r.res ? <>
-                <div className="b-h"><RankBadge rank={r.res.rankObj.rank} size="sm" /><span>{r.res.record.pokemon}</span><span className="b-sc">{r.res.total}点・上位{fmtTop(r.res.topPct)}</span></div>
+                <div className="b-h"><RankBadge rank={r.res.rankObj.rank} size="sm" /><span>{r.res.record.pokemon}</span><span className="b-sc">{r.res.total}点・{topText(r.res.topPct)}</span></div>
                 <div className="b-sub">{r.ck?.nature}・{(r.ck?.subs || []).filter(Boolean).join('／')}</div>
                 {r.advice && <div className={`b-adv ${r.advice.kind}`}>{r.advice.title}</div>}
                 {r.msg && <div className="b-sub bad">{r.msg}</div>}
                 <div className="b-act">
                   <Check checked={r.keep} onChange={v => patchRow(i, { keep: v })}>保存する</Check>
-                  <button type="button" className="link-btn blue" onClick={() => open(r)}>チェッカーで開く</button>
+                  {!running && <button type="button" className="link-btn blue" onClick={() => open(r)}>チェッカーで開く</button>}
                 </div>
               </> : r.status === 'ng' ? <div className="b-sub bad">{r.name}：{r.msg}</div>
                 : <div className="b-sub">{r.status === 'busy' ? <><span className="spin" />読み取り中…</> : '順番待ち'}</div>}
@@ -625,7 +673,7 @@ function BatchShots({ files, onClose }: { files: File[]; onClose: () => void }) 
       </div>
       <div className="btn-row">
         <Btn kind="primary" disabled={running || !okRows.some(r => r.keep)} onClick={save}>チェックした{okRows.filter(r => r.keep).length}匹を保存</Btn>
-        <Btn kind="ghost" disabled={running} onClick={onClose}>閉じる</Btn>
+        <Btn kind="ghost" onClick={onClose}>{running ? '止めて閉じる' : '閉じる'}</Btn>
       </div>
     </Modal>
   );

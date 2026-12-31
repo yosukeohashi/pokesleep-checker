@@ -1,15 +1,15 @@
 // 個体ダッシュボード：保存した個体を図やグラフでくわしく表示する
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, useRef } from 'react';
 import { M, E, XT } from '../lib/master.ts';
 import { TYPE_SHORT, STAT_SHORT, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1, type JudgeResult } from '../lib/engine.ts';
 import { useStore, setState, getState, addToTeam, openGrow, toast, replaceRecord } from '../lib/store.ts';
-import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg, RankBadge } from '../components/ui.tsx';
+import { Card, Badge, Tiles, Note, SecTitle, Btn, Chip, copyText, Field, Seg, RankBadge, useDialog } from '../components/ui.tsx';
 import { Gauge, Donut, GrowthChart, Radar, BarList } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon, BERRY_TYPE, ingIcon, SubDot, OfficialLink } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
-import { loadRecordToChecker, recordToCk, buildCtx } from './Checker.tsx';
-import { runJudge } from '../lib/judgeClient.ts';
+import { loadRecordToChecker, judgeItemUse, saveItemUse } from './Checker.tsx';
 import { shareUrl } from '../lib/insights.ts';
+import { evosLeft } from '../lib/itemplan.ts';
 import { getShot, delShot } from '../lib/shots.ts';
 import Explain from '../components/Explain.tsx';
 import type { GrowthRow } from '../components/charts.tsx';
@@ -21,15 +21,16 @@ type FmtRow = [string, (x: EvResult) => string];
 export default function Dashboard({ id, shared }: { id?: string | null; shared?: SavedRecord | null }) {
   const records = useStore(s => s.records);
   const rec = shared || records.find(r => r.id === id);
-  const owned = !!rec && records.some(r => r.id === rec.id);
+  const owned = !!rec && records.some(r => shared ? r.pokemon === rec.pokemon && r.nature === rec.nature && (r.subs || []).join() === (rec.subs || []).join() : r.id === rec.id);
   const p = rec ? E.pokeByName(rec.pokemon) : null;
   const initLv = rec ? (Number(rec.curLv) || Math.min(60, Number((String(rec.capLabel || '').match(/\d+/) || [50])[0]) || 50)) : 50;
   const [lv, setLv] = useState(initLv);
   useEffect(() => { setLv(initLv); window.scrollTo({ top: 0 }); }, [id]); // eslint-disable-line
   const close = () => { if (shared) { setState({ shared: null }); try { history.replaceState(null, '', '#home'); } catch { /* 無視 */ } } else setState({ dash: null }); };
   const share = async () => { if (!rec) return; toast(await copyText(shareUrl(rec)) ? 'この個体を見せるリンクをコピーしました（メモは入りません）' : 'コピーできませんでした'); };
-  const keepShared = () => { if (!rec) return; const now = Date.now(); setState(s => ({ records: [{ ...rec, ts: rec.ts || now, upd: now, memo: rec.memo || 'もらった個体' }, ...s.records], shared: null, dash: rec.id })); toast('手持ちに保存しました'); };
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const keepShared = () => { if (!rec) return; const now = Date.now(); const id2 = 'r' + now.toString(36) + Math.random().toString(36).slice(2, 7); const d = new Date(); setState(s => ({ records: [{ ...rec, id: id2, ts: now, upd: now, date: `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`, memo: 'もらった個体', tags: [], status: '候補' }, ...s.records], shared: null, dash: id2 })); toast('手持ちに保存しました'); };
+  const dlg = useRef<HTMLDivElement>(null);
+  useDialog(dlg, () => close());
 
   const growth = useMemo(() => {
     if (!rec || !p || !p.ev) return [];
@@ -55,7 +56,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
       <div className="dash-in"><Card><Note>このポケモンのデータがないため表示できません。</Note></Card></div></div>
   );
   const total = scoreOf(rec);
-  const nat = E.natureByName(rec.nature);
+  const nat = rec.minted ? E.NEUTRAL() : E.natureByName(rec.nature);
   const bt = BERRY_TYPE[p.ev.berry] || ['', '#9aa5b1'];
   const subs = (rec.subs || []).map(n => n ? E.subByName(n) : null);
   const e = XT.recEv(rec, lv)!, n = XT.recNeutral(rec, lv)!;
@@ -71,7 +72,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
   });
 
   return (
-    <div className="dash" role="dialog" aria-label="個体ダッシュボード">
+    <div className="dash" role="dialog" aria-modal="true" aria-label="個体ダッシュボード" ref={dlg} tabIndex={-1}>
       <div className="dash-bar"><button type="button" className="btn sm ghost" onClick={close}>← もどる</button><b>{shared ? '見せてもらった個体' : '個体ダッシュボード'}</b><span /></div>
       <div className="dash-in">
         {shared && <div className="callout wide-note">リンクで見せてもらった個体です。{owned ? 'すでに手持ちにあります。' : '「手持ちに保存」で自分の手持ちに入れられます。'}</div>}
@@ -102,7 +103,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
             <div><span className="k">進化・たね</span><span className="v">進化{rec.evos === '' || rec.evos === undefined ? '－' : rec.evos}回・スキルのたね{rec.seeds || 0}個</span></div>
           </div>
           <SecTitle>食材（Lv1・30・60）</SecTitle>
-          <div className="ds-ings">{ingSlots.map((o, i) => o && <div key={i} className={`ds-ing ${lv < [1, 30, 60][i] ? 'off' : ''}`}><span className="ic">{ingIcon(o.n)}</span><b>{o.n}</b><span>×{o.a}</span><small>Lv{[1, 30, 60][i]}</small></div>)}</div>
+          <div className="ds-ings">{ingSlots.map((o, i) => o && <div key={i} className={`ds-ing ${lv < [1, 30, 60][i] ? 'off' : ''}`} aria-label={lv < [1, 30, 60][i] ? `Lv${[1, 30, 60][i]}で解放（まだ）` : undefined}><span className="ic">{ingIcon(o.n)}</span><b>{o.n}</b><span>×{o.a}</span><small>Lv{[1, 30, 60][i]}</small></div>)}</div>
           <SecTitle>サブスキル（解放レベル）</SecTitle>
           <div className="ds-tl">{M.levels.map((l, i) => <div key={l.lv} className={`it ${lv >= l.lv ? 'on' : ''}`}><span className="lv">Lv{l.lv}</span><SubDot rank={subs[i]?.rank || ''} /><span className="nm">{subs[i]?.name || '－'}</span></div>)}</div>
         </Card>
@@ -142,7 +143,7 @@ export default function Dashboard({ id, shared }: { id?: string | null; shared?:
           <Card title="能力のバランス" sub="Lv60">
             <Radar axes={radar.axes} values={radar.vals} />
             <div className="legend center"><span><i style={{ background: 'var(--brand)' }} />この個体</span><span><i className="ring gold" />理想個体＝100</span><span><i className="ring dashed" />基準個体＝0</span></div>
-            <div className="tbl-wrap"><table className="tbl">
+            <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
               <thead><tr><th>能力</th><th>この個体</th><th>基準</th><th>理想</th></tr></thead>
               <tbody>{([['おてつだい時間', x => fmtTime(x.freq)], ['食材確率', x => (Math.round(x.ingP * 1000) / 10) + '%'], ['スキル確率', x => (Math.round(x.skillP * 1000) / 10) + '%'], ['最大所持数', x => x.carry + '個'], ['スキルLv', x => 'Lv' + x.skillLv], ['1日の期待値', x => nf(x.metric[radar.type])]] as FmtRow[])
                 .map(([k, f]) => <tr key={k}><td>{k}</td><td><b>{f(radar.e)}</b></td><td>{f(radar.n)}</td><td>{f(radar.iE)}</td></tr>)}</tbody>
@@ -189,7 +190,7 @@ function CompareMine({ rec }: { rec: SavedRecord }) {
   ];
   return (
     <Card wide title="自分のベストと比べる" sub={mine.memo || ''}>
-      <div className="tbl-wrap"><table className="tbl cmp-tbl">
+      <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl cmp-tbl">
         <thead><tr><th /><th>見せてもらった個体</th><th>自分のベスト</th></tr></thead>
         <tbody>{rows.map(([k, x, y, d]) => <tr key={k}><th>{k}</th><td className={d > 0 ? 'win' : ''}>{x}</td><td className={d < 0 ? 'win' : ''}>{y}</td></tr>)}</tbody>
       </table></div>
@@ -204,7 +205,7 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
   const p = E.pokeByName(rec.pokemon);
   const b0 = XT.recBase(rec, lv);
   const subs0 = ([...(rec.subs || []), '', '', '', '', ''] as string[]).slice(0, 5);
-  const [nature, setNature] = useState(rec.nature);
+  const [minted, setMinted] = useState(!!rec.minted);
   const [subs, setSubs] = useState<string[]>(subs0);
   const [seeds, setSeeds] = useState(0);
   const [evos, setEvos] = useState(0);
@@ -214,47 +215,48 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
     // アイテムのページから開いたときは、その中身を選んだ状態にする
     const pre = getState().simPreset;
     if (pre && pre.id === rec.id) {
-      setNature(pre.nature); setSubs(([...pre.subs, '', '', '', '', '']).slice(0, 5));
+      setMinted(!!rec.minted || !!pre.minted); setSubs(([...pre.subs, '', '', '', '', '']).slice(0, 5));
       setSeeds(Math.max(0, pre.seeds - (Number(rec.seeds) || 0))); setEvos(Math.max(0, pre.evos - (Number(rec.evos) || 0)));
       setState({ simPreset: null });
       setTimeout(() => document.getElementById('item-sim')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
-    } else { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); }
+    } else { setMinted(!!rec.minted); setSubs(subs0); setSeeds(0); setEvos(0); }
   }, [rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const baseSeeds = Number(rec.seeds) || 0, baseEvos = b0 ? b0.evos : Number(rec.evos) || 0;
-  const maxEvos = p && p.ev ? Math.max(0, p.ev.evos - baseEvos) : 0;
-  const mod: SavedRecord = { ...rec, nature, subs, seeds: baseSeeds + seeds, evos: baseEvos + evos };
-  const changed = nature !== rec.nature || subs.join() !== subs0.join() || seeds > 0 || evos > 0;
+  const maxEvos = evosLeft(rec);
+  const mod: SavedRecord = { ...rec, minted, subs, seeds: baseSeeds + seeds, evos: baseEvos + evos };
+  const changed = minted !== !!rec.minted || subs.join() !== subs0.join() || seeds > 0 || evos > 0;
   // 評価（総合点・ランク）は判定し直して比べる（少し待ってから計算）
   useEffect(() => {
     if (!changed) { setRes(null); return; }
     let alive = true;
     setBusy(true);
     const t = setTimeout(async () => {
-      const c0 = recordToCk(rec), c1 = recordToCk(mod);
-      if (!c0 || !c1) { setBusy(false); return; }
       try {
-        const [a, b] = await Promise.all([runJudge(buildCtx(c0)), runJudge(buildCtx(c1))]);
-        if (alive) setRes({ a, b });
+        const r = await judgeItemUse(rec, mod);
+        if (alive) setRes(r);
       } finally { if (alive) setBusy(false); }
     }, 350);
     return () => { alive = false; clearTimeout(t); };
-  }, [rec.id, nature, subs.join(), seeds, evos]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rec.id, minted, subs.join(), seeds, evos]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p || !p.ev || !b0) return null;
   const t: EvalType = rec.type || 'all';
   const e0 = XT.recEv(rec, lv)!, e1 = XT.recEv(mod, lv)!;
   const row = (k: string, a: number, b: number, fmt = nf) => { const d = b - a; return <tr key={k}><th>{k}</th><td>{fmt(a)}</td><td><b>{fmt(b)}</b></td><td className={d > 0.05 ? 'good-t' : d < -0.05 ? 'bad-t' : 'muted'}>{Math.abs(d) < 0.05 ? '±0' : (d > 0 ? '+' : '') + fmt(d)}{a > 0 && Math.abs(d) >= 0.05 ? <small> ({d > 0 ? '+' : ''}{nf1(d / a * 100)}%)</small> : null}</td></tr>; };
-  const reset = () => { setNature(rec.nature); setSubs(subs0); setSeeds(0); setEvos(0); };
-  const save = () => { if (!res) return; replaceRecord(rec.id, res.b.record); toast('アイテムを使った内容で上書きしました'); reset(); };
+  const reset = () => { setMinted(!!rec.minted); setSubs(subs0); setSeeds(0); setEvos(0); };
+  const save = () => { if (!res) return; saveItemUse(rec, mod, res.b); toast('アイテムを使った内容で上書きしました'); reset(); };
+  const nat0 = E.natureByName(rec.nature);
+  const owned = subs0.filter(Boolean);
   return (
     <Card title="アイテムを使ったら" sub={`Lv${lv}で比べる`} wide id="item-sim">
       <div className="sim-ctrl">
-        <Field label="ミント（性格）"><select value={nature} onChange={e => setNature(e.target.value)} aria-label="性格">{M.natures.map(n => <option key={n.name} value={n.name}>{n.name}{n.name === rec.nature ? '（今）' : ''}{n.up ? `　↑${STAT_SHORT[n.up as StatKey]}↓${STAT_SHORT[n.down as StatKey]}` : ''}</option>)}</select></Field>
+        <Field label="まっしろミント（性格の補正をなくす）">{rec.minted ? <span className="muted">使用ずみ（{rec.nature}の補正なし）</span> : nat0.up ? <Seg value={minted ? 1 : 0} options={[[0, `使わない（${rec.nature}）`], [1, '使う（補正なし）']] as const} onChange={v => setMinted(!!v)} /> : <span className="muted">{rec.nature}は補正なしの性格なので変わりません</span>}</Field>
         <Field label={`メインスキルのたね（スキルLv${e0.skillLv}→${e1.skillLv}）`}><Seg value={seeds} options={[0, 1, 2, 3].map(n => [n, n ? `+${n}個` : 'なし'] as const)} onChange={setSeeds} /></Field>
         {maxEvos > 0 && <Field label={`進化（あと${maxEvos}回できる）`}><Seg value={evos} options={Array.from({ length: maxEvos + 1 }, (_, n) => [n, n ? `+${n}回` : 'しない'] as const)} onChange={setEvos} /></Field>}
         <div className="sim-subs">
-          <span className="lbl">サブスキルのたね</span>
+          <span className="lbl">サブスキルのたね（上げられる枠が2つ以上あるときは、どれが上がるかはランダム。上がったものを選んでください）</span>
           {subs0.map((s0, i) => {
-            const up = s0 && M.subSeedUpgrade[s0];
+            const up0 = s0 && M.subSeedUpgrade[s0];
+            const up = up0 && !owned.includes(up0) ? up0 : '';
             if (!s0) return null;
             return (
               <label key={i} className="sim-sub">
@@ -269,7 +271,7 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
         </div>
       </div>
       {changed ? <>
-        <div className="tbl-wrap"><table className="tbl sim-tbl">
+        <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl sim-tbl">
           <thead><tr><th /><th>今</th><th>使ったら</th><th>変化</th></tr></thead>
           <tbody>
             {res ? <>
@@ -290,7 +292,7 @@ function ItemSim({ rec, lv }: { rec: SavedRecord; lv: number }) {
           <Btn small kind="ghost" onClick={reset}>もとにもどす</Btn>
         </div>
         <p className="cap">期待値はLv{lv}（上のスライダー）で、総合点・ランクは判定と同じ基準で計算しています。上書き保存は、実際にアイテムを使ったあとに押してください。</p>
-      </> : <p className="muted">ミント・たね・進化を選ぶと、今の個体とくらべてどれだけ変わるかが出ます。</p>}
+      </> : <p className="muted">まっしろミント・たね・進化を選ぶと、今の個体とくらべてどれだけ変わるかが出ます。</p>}
     </Card>
   );
 }

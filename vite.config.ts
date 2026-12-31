@@ -1,4 +1,9 @@
 import { defineConfig } from 'vite';
+import { execSync } from 'node:child_process';
+
+// 最後に中身が変わった日（git の最後のコミット）。毎日の自動公開で中身が同じなら、ファイルも同じになり、
+// 「新しいバージョンがあります」が毎日出たり、全部を読み直したりしない
+const lastChange = (() => { try { return new Date(execSync('git log -1 --format=%cI', { encoding: 'utf8' }).trim()).toISOString(); } catch { return new Date().toISOString(); } })();
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -22,6 +27,7 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'any',
         background_color: '#f4f6fb',
+        id: './',
         theme_color: '#4f5bd5',
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
@@ -38,8 +44,14 @@ export default defineConfig({
     })
   ],
   base: './',
-  // ビルドした日（＝毎日の自動確認でデータを確かめた日）
-  define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString()) },
+  define: { __BUILD_DATE__: JSON.stringify(lastChange) },
   worker: { format: 'es' },
-  build: { target: 'es2022', chunkSizeWarningLimit: 900 }
+  build: {
+    target: 'es2022', chunkSizeWarningLimit: 900,
+    // React と大きなデータは別のファイルに（どちらかだけ変わったとき、もう片方はキャッシュがそのまま効く）
+    rolldownOptions: { output: { advancedChunks: { groups: [
+      { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+      { name: 'data', test: /src[\\/]data[\\/]/ }
+    ] } } }
+  }
 });

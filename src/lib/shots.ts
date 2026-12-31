@@ -9,13 +9,16 @@ function open(): Promise<IDBDatabase> {
     r.onerror = () => rej(r.error);
   });
 }
+let dbP: Promise<IDBDatabase> | null = null;
 async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open();
+  const db = await (dbP ||= open().catch(e => { dbP = null; throw e; }));
   return new Promise((res, rej) => {
     const t = db.transaction(STORE, mode);
     const q = fn(t.objectStore(STORE));
-    q.onsuccess = () => res(q.result);
-    q.onerror = () => rej(q.error);
+    // 書きこみは、しまい終わった（complete）ときに終わりとする。容量不足などで止まったら失敗にする
+    t.oncomplete = () => res(q.result);
+    t.onabort = () => rej(t.error || new Error('保存できませんでした'));
+    t.onerror = () => rej(t.error || q.error);
   });
 }
 export interface Shot { url: string; ts: number }

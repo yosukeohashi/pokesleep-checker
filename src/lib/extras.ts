@@ -23,6 +23,8 @@ export interface PlanOpt { budget: number; status: string[]; defLv: number; maxS
 export interface PlanStep { name: string; memo: string; from: number; to: number; shards: number; candies: number; gain: number }
 
 export function createExtras(E: Engine) {
+  /** 個体の性格の効果（まっしろミント済みなら補正なし） */
+  const recNature = (r: { nature: string; minted?: boolean }) => r.minted ? E.NEUTRAL() : E.natureByName(r.nature);
   const M = E.M;
   const X = M.extra;
   const isFinal = (p: Pokemon) => !M.evolution[p.name];
@@ -77,7 +79,7 @@ export function createExtras(E: Engine) {
   }
   function recEv(rec: SavedRecord, lv: number, extra?: Partial<EvInput>) {
     const b = recBase(rec, lv);
-    return b ? E.evOf(Object.assign(b, extra || {}), E.natureByName(rec.nature), recSubs(rec)) : null;
+    return b ? E.evOf(Object.assign(b, extra || {}), recNature(rec), recSubs(rec)) : null;
   }
   function recNeutral(rec: SavedRecord, lv: number) {
     const b = recBase(rec, lv);
@@ -93,12 +95,12 @@ export function createExtras(E: Engine) {
     const lv = Math.max(1, Math.min(100, Number(m.lv) || 50));
     let nature: Nature = E.NEUTRAL(), subs = E.EMPTY, sel = [0, 0, 0], evos = p.ev.evos, label = '補正なし・サブなし';
     if (m.rec) {
-      nature = E.natureByName(m.rec.nature);
+      nature = recNature(m.rec);
       subs = recSubs(m.rec);
       sel = recSel(m.rec, p);
       const b = recBase(m.rec, lv);
       if (b) evos = b.evos;
-      label = `${m.rec.nature}・${(m.rec.subs || []).filter(Boolean).slice(0, 3).join('／')}${m.rec.memo ? '｜' + m.rec.memo : ''}`;
+      label = `${[m.rec.nature, (m.rec.subs || []).filter(Boolean).slice(0, 3).join('／')].filter(Boolean).join('・')}${m.rec.memo ? '｜' + m.rec.memo : ''}`;
     }
     const names = E.namesAt(subs, lv);
     const own = names.has('おてつだいボーナス') ? 1 : 0;
@@ -240,7 +242,7 @@ export function createExtras(E: Engine) {
     const cands = records.filter(r => opt.status.includes(r.status || '候補')).map(r => {
       const p = E.pokeByName(r.pokemon);
       if (!p || !p.ev) return null;
-      const nat = E.natureByName(r.nature);
+      const nat = recNature(r);
       return { r, lv: Number(r.curLv) || opt.defLv, expType: X.expTypeAuto[r.pokemon] || 1, nat: nat.up === 'exp' ? 1 : (nat.down === 'exp' ? -1 : 0) };
     }).filter((c): c is Cand => !!c);
     const val = (c: Cand, lv: number) => { const m = memberCalc({ name: c.r.pokemon, lv, rec: c.r }, 0, empty, 'solo'); return m ? m.e.metric.all : 0; };

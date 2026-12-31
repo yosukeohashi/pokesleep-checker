@@ -1,8 +1,8 @@
 // アプリ全体の状態（小さなストア）。保存が必要なものはブラウザに書き込む
-import { putShot, takePendingShot } from './shots.ts';
+import { putShot, takePendingShot, delShot } from './shots.ts';
 import { newlyOpened, missedSlots, SUB_LV } from './unlock.ts';
 import { useSyncExternalStore } from 'react';
-import { M } from './master.ts';
+import { M, E } from './master.ts';
 import { loadLocal, saveLocal, makeRecord, importCsv as parseImport } from './storage.ts';
 import type { Ctx, EvEvent, Options, RecordDraft, SavedRecord, Specialty } from './types.ts';
 import type { JudgeResult } from './engine.ts';
@@ -37,20 +37,20 @@ export interface Settings {
 }
 export interface ResearchLog { id: string; date: string; field: number; rank: string; mons: string[]; note?: string }
 export interface WeekLog { id: string; date: string; field: number; energy: number; forecast: number | null }
-export interface SimPreset { id: string; nature: string; subs: string[]; seeds: number; evos: number }
+export interface SimPreset { id: string; minted?: boolean; subs: string[]; seeds: number; evos: number }
 export interface ErrLog { t: number; msg: string; where: string }
 export interface ToastAct { label: string; run: () => void }
 export interface GoalItem { id: string; pokemon: string; rank: string; ts: number }
-export interface Judged { r: JudgeResult; ctx: Ctx; sig: string }
+export interface Judged { r: JudgeResult; ctx: Ctx; sig: string; saved?: boolean }
 export interface AppState {
   page: string; ck: CheckerState; judged: Judged | null; dash: string | null; toast: string | null; toastAct: ToastAct | null; version: number;
   records: SavedRecord[]; team: TeamState; cook: CookState; grow: GrowState; box: BoxState; plan: PlanState; auto: AutoState;
-  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; research: ResearchLog[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null; simPreset: SimPreset | null;
+  settings: Settings; synced: { added: AddedEntry[]; lastSync: string }; tombs: Record<string, number>; goals: GoalItem[]; weeks: WeekLog[]; research: ResearchLog[]; researchDel: string[]; badges: Record<string, number>; errors: ErrLog[]; shared: SavedRecord | null; simPreset: SimPreset | null;
   cloudState: { last: string; error: string; old?: boolean };
   kvUpd: Record<string, number>;
 }
-type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd' | 'badges' | 'errors' | 'research';
-const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd', 'badges', 'errors', 'research'];
+type PersistKey = 'records' | 'team' | 'cook' | 'settings' | 'synced' | 'box' | 'plan' | 'auto' | 'tombs' | 'cloudState' | 'goals' | 'weeks' | 'kvUpd' | 'badges' | 'errors' | 'research' | 'researchDel';
+const PERSIST: PersistKey[] = ['records', 'team', 'cook', 'settings', 'synced', 'box', 'plan', 'auto', 'tombs', 'cloudState', 'goals', 'weeks', 'kvUpd', 'badges', 'errors', 'research', 'researchDel'];
 
 export function defaultChecker(): CheckerState {
   const opts: Options = {};
@@ -92,6 +92,7 @@ const initial: AppState = {
   goals: [],             // 目標（ポケモンと目指すランク）
   weeks: [],             // カビゴン評価の週の記録
   research: [],          // 睡眠リサーチの記録（出会ったポケモン）
+  researchDel: [],       // 消したリサーチの記録のid（ほかの端末に伝える）
   badges: {},            // 取った実績バッジ（ID → 取った時刻）
   errors: [],            // 起きたエラーの記録（この端末だけ）
   shared: null,          // 共有リンクで開いた個体
@@ -142,10 +143,19 @@ export function useStore<T>(sel: (s: AppState) => T): T {
 
 // ---------- 操作 ----------
 let toastT: ReturnType<typeof setTimeout> | undefined;
+let actUntil = 0;
+let waiting: { msg: string; act?: ToastAct } | null = null;
 export function toast(msg: string, act?: ToastAct) {
+  // 「元に戻す」などのボタンつきのお知らせが出ているあいだは、ボタンなしのお知らせで消さない（あとで出す）
+  if (!act && state.toastAct && Date.now() < actUntil) { waiting = { msg }; return; }
   setState({ toast: msg, toastAct: act || null });
   clearTimeout(toastT);
-  toastT = setTimeout(() => setState({ toast: null, toastAct: null }), act ? 6000 : 2400);
+  if (act) actUntil = Date.now() + 6000;
+  toastT = setTimeout(() => {
+    setState({ toast: null, toastAct: null });
+    actUntil = 0;
+    if (waiting) { const w = waiting; waiting = null; toast(w.msg, w.act); }
+  }, act ? 6000 : 2400);
 }
 // ページの切りかえをなめらかに（対応ブラウザだけ）
 const smooth = (fn: () => void) => {
@@ -167,20 +177,22 @@ function attachShot(id: string) {
   const url = takePendingShot();
   if (url && state.settings.keepShots !== false) putShot(id, url);
 }
-export function saveRecord(last: RecordDraft, tags: string[]) {
+export function saveRecord(last: RecordDraft, tags: string[], opt: { shot?: boolean } = {}) {
   const rec = makeRecord(last, tags);
   setState(s => ({ records: [rec].concat(s.records) }));
-  attachShot(rec.id);
+  if (opt.shot !== false) attachShot(rec.id);
   return rec;
 }
 /** 保存した個体を、判定し直した結果で置きかえる（ID・保存した日・状態・タグはそのまま） */
-export function replaceRecord(id: string, last: RecordDraft, tags?: string[]) {
+export function replaceRecord(id: string, last: RecordDraft, tags?: string[], extra?: Partial<SavedRecord>, opt: { shot?: boolean } = {}) {
   const old = state.records.find(r => r.id === id);
-  if (!old) return saveRecord(last, tags || []);
+  if (!old) return saveRecord(last, tags || [], opt);
   const fresh = makeRecord(last, tags && tags.length ? tags : old.tags || []);
-  const rec: SavedRecord = { ...fresh, id: old.id, ts: old.ts, status: old.status, memo: fresh.memo || old.memo, curLv: fresh.curLv === '' || fresh.curLv === undefined ? old.curLv : fresh.curLv, upd: Date.now() };
+  // まっしろミント済みの個体は、補正なしで判定し直しても元の性格の名前とミント済みを残す
+  const keepMint = old.minted && !E.natureByName(fresh.nature).up ? { nature: old.nature, minted: true } : {};
+  const rec: SavedRecord = { ...fresh, ...keepMint, ...(extra || {}), id: old.id, ts: old.ts, status: old.status, memo: fresh.memo, curLv: fresh.curLv === '' || fresh.curLv === undefined ? old.curLv : fresh.curLv, upd: Date.now() };
   setState(s => ({ records: s.records.map(r => r.id === id ? rec : r) }));
-  attachShot(rec.id);
+  if (opt.shot) attachShot(rec.id);
   return rec;
 }
 export function updateRecord(id: string, patch: Partial<SavedRecord>) {
@@ -208,12 +220,13 @@ const lvBase: Record<string, number> = {};
 const lvTimer: Record<string, ReturnType<typeof setTimeout>> = {};
 /** 睡眠リサーチの記録 */
 export function addResearch(log: Omit<ResearchLog, 'id'>) {
-  setState(s => ({ research: [{ ...log, id: 'rs' + Date.now().toString(36) }, ...s.research] }));
+  const id = 'rs' + (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 13) : Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+  setState(s => ({ research: [{ ...log, id }, ...s.research].sort((a, b) => b.date.localeCompare(a.date)) }));
 }
 export function deleteResearch(id: string) {
   const gone = state.research.filter(r => r.id === id);
-  setState(s => ({ research: s.research.filter(r => r.id !== id) }));
-  if (gone.length) toast('記録を消しました', { label: '元に戻す', run: () => setState(s => ({ research: [...gone, ...s.research].sort((a, b) => b.date.localeCompare(a.date)) })) });
+  setState(s => ({ research: s.research.filter(r => r.id !== id), researchDel: [...s.researchDel, id] }));
+  if (gone.length) toast('記録を消しました', { label: '元に戻す', run: () => setState(s => ({ research: [...gone, ...s.research].sort((a, b) => b.date.localeCompare(a.date)), researchDel: s.researchDel.filter(x => x !== id) })) });
 }
 // 削除した個体をもどす（同期でも新しいほうが残るよう、更新時刻を今にする）
 function restore(list: SavedRecord[]) {
@@ -230,7 +243,11 @@ function restore(list: SavedRecord[]) {
 export function deleteRecord(id: string) {
   const gone = state.records.filter(r => r.id === id);
   setState(s => ({ records: s.records.filter(r => r.id !== id), tombs: Object.assign({}, s.tombs, { [id]: Date.now() }), box: Object.assign({}, s.box, { cmp: s.box.cmp.filter(x => x !== id) }) }));
-  if (gone.length) toast('削除しました', { label: '元に戻す', run: () => restore(gone) });
+  if (gone.length) { toast('削除しました', { label: '元に戻す', run: () => restore(gone) }); dropShotsLater([id]); }
+}
+// 元に戻せる時間が過ぎても消えたままなら、残していた画像も消す
+function dropShotsLater(ids: string[]) {
+  setTimeout(() => { ids.forEach(id => { if (!state.records.some(r => r.id === id)) void delShot(id); }); }, 15000);
 }
 export function deleteRecords(ids: string[]) {
   const set = new Set(ids);
@@ -238,7 +255,7 @@ export function deleteRecords(ids: string[]) {
   const now = Date.now(), t: Record<string, number> = {};
   ids.forEach(id => { t[id] = now; });
   setState(s => ({ records: s.records.filter(r => !set.has(r.id)), tombs: Object.assign({}, s.tombs, t) }));
-  if (gone.length) toast(`${gone.length}匹を削除しました`, { label: '元に戻す', run: () => restore(gone) });
+  if (gone.length) { toast(`${gone.length}匹を削除しました`, { label: '元に戻す', run: () => restore(gone) }); dropShotsLater(ids); }
 }
 export function importRecords(text: string) {
   const { add, skipped } = parseImport(text, state.records);
@@ -246,7 +263,7 @@ export function importRecords(text: string) {
   setState(s => ({ records: [...add.map(r => ({ ...r, upd: now })), ...s.records] }));
   return { imported: add.length, skipped };
 }
-export function addToTeam(name: string, recId: string) {
+export function addToTeam(name: string, recId: string, stay = false) {
   const T = state.team;
   let i = T.members.findIndex(m => !m.name);
   if (i < 0) i = 4;
@@ -254,6 +271,7 @@ export function addToTeam(name: string, recId: string) {
   const members = T.members.slice();
   members[i] = { name, lv: rec && Number(rec.curLv) ? Number(rec.curLv) : 50, rec: recId || '' };
   update('team', { members });
+  if (stay) { toast(`チームの${i + 1}枠目に${name}を入れました`, { label: 'チームを見る', run: () => go('team') }); return; }
   toast(`チームの${i + 1}枠目に${name}を入れました`);
   go('team');
 }
@@ -262,3 +280,6 @@ export function openGrow(name: string, lv: number) {
   update('grow', g => ({ name: name || '', cur, target: g.target <= cur ? Math.min(70, Math.max(cur + 1, 30)) : g.target, type: M.extra.expTypeAuto[name] || 1 }));
   go('grow');
 }
+
+/** 今の判定結果を保存した印（同じ結果を2回保存しないように） */
+export const markJudgedSaved = () => setState(s => ({ judged: s.judged ? { ...s.judged, saved: true } : s.judged }));

@@ -1,5 +1,6 @@
 // 画面の部品
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 type Kids = { children?: ReactNode };
 
@@ -144,19 +145,50 @@ export function Btn({ children, onClick, kind, disabled, small, type = 'button',
   return <button type={type} className={`btn ${kind || ''} ${small ? 'sm' : ''}`} onClick={onClick} disabled={disabled} title={title}>{children}</button>;
 }
 
-export function Modal({ onClose, children, title }: Kids & { onClose: () => void; title?: ReactNode }) {
+// 開いたら中にフォーカスを移し、Tab を中に閉じこめ、閉じたら元のボタンに戻す。Esc は一番上の1つだけが受ける
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), summary';
+const layers: HTMLElement[] = [];
+export function useDialog(ref: { current: HTMLElement | null }, onClose: () => void) {
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-  return (
-    <div className="modal" role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-in">
-        {title && <div className="modal-h"><b>{title}</b><button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる">✕</button></div>}
+    const el = ref.current; if (!el) return;
+    const back = document.activeElement as HTMLElement | null;
+    layers.push(el);
+    const first = el.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select') || el.querySelector<HTMLElement>(FOCUSABLE);
+    (first || el).focus({ preventScroll: true });
+    const k = (e: KeyboardEvent) => {
+      if (layers[layers.length - 1] !== el) return;
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(x => x.offsetParent !== null);
+      if (!items.length) return;
+      const a = items[0], z = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      else if (!el.contains(document.activeElement)) { e.preventDefault(); a.focus(); }
+    };
+    document.addEventListener('keydown', k, true);
+    return () => {
+      document.removeEventListener('keydown', k, true);
+      const i = layers.indexOf(el); if (i >= 0) layers.splice(i, 1);
+      if (back && document.contains(back)) back.focus({ preventScroll: true });
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+let modalSeq = 0;
+export function Modal({ onClose, children, title }: Kids & { onClose: () => void; title?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hid] = useState(() => 'mh' + (++modalSeq));
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useDialog(ref, () => close.current());
+  return createPortal(
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby={title ? hid : undefined} aria-label={title ? undefined : 'ダイアログ'} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-in" ref={ref} tabIndex={-1}>
+        {title && <div className="modal-h"><b id={hid}>{title}</b><button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる">✕</button></div>}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -173,6 +205,11 @@ export async function copyText(text: string, el?: HTMLTextAreaElement | null) {
   } catch (e) { return false; }
 }
 
+// 個体の名前：進化前で入れた個体は、入れた名前を大きく、評価した最終進化形を小さく
+export function RecName({ r, tr }: { r: { pokemon: string; inputName?: string }; tr?: (s: string) => string }) {
+  const f = tr || ((s: string) => s);
+  return r.inputName && r.inputName !== r.pokemon ? <>{f(r.inputName)}<small className="evo-as">→{f(r.pokemon)}で評価</small></> : <>{f(r.pokemon)}</>;
+}
 // ランクのしるし：色だけでなく形でも見分けられるようにする
 const RANK_SHAPE: Record<string, string> = { EX: '★', SS: '◆', S: '▲', A: '●', B: '■', C: '▼', D: '▽' };
 export function RankBadge({ rank, size }: { rank: string; size?: 'sm' | 'lg' }) {

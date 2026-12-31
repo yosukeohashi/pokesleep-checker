@@ -1,8 +1,8 @@
 // 判定結果
 import { useMemo, useState, type ReactNode } from 'react';
 import { M, E } from '../lib/master.ts';
-import { TYPE_LABEL, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1 } from '../lib/engine.ts';
-import { useStore, setState, setCk, saveRecord, replaceRecord, toast, defaultChecker } from '../lib/store.ts';
+import { TYPE_LABEL, RANK_COLOR, fmtTop, fmtTime, r1, nf, nf1, topText } from '../lib/engine.ts';
+import { useStore, setState, setCk, saveRecord, replaceRecord, toast, defaultChecker, markJudgedSaved } from '../lib/store.ts';
 import { normalizeTags } from '../lib/storage.ts';
 import { Card, SecTitle, Btn, Modal, Note, TYPE_COLOR, copyText, RankBadge } from '../components/ui.tsx';
 import { Gauge, DistChart, ShiftBar, DotRow, HBar } from '../components/charts.tsx';
@@ -41,14 +41,18 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
 
   const tags = normalizeTags(ck.saveTags.concat(normalizeTags(ck.tagInput)));
   const editing = ck.editId ? records.find(r => r.id === ck.editId) || null : null;
+  const saved = !!judged.saved;
   const save = () => {
+    if (saved && !editing) return;
     saveRecord(L, tags);
+    markJudgedSaved();
     setCk({ saveTags: [], tagInput: '', editId: '' });
     toast(editing ? '別の個体として保存しました' : '保存しました');
   };
   const overwrite = () => {
     if (!editing) return;
-    replaceRecord(editing.id, L, tags);
+    replaceRecord(editing.id, L, tags, undefined, { shot: true });
+    markJudgedSaved();
     setCk({ saveTags: [], tagInput: '', editId: '' });
     toast(`${editing.pokemon}${editing.memo ? '（' + editing.memo + '）' : ''}を上書きしました`);
   };
@@ -78,7 +82,7 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
       </div>
       <div className={`verdict ${r.vKey}`}>{r.style.label}の基準で<b>{r.verdict.label}</b>{r.verdict.note}</div>
       <div className="stats3">
-        <div>総合 上位<b>{fmtTop(r.topPct)}</b></div>
+        <div>総合 <b>{topText(r.topPct)}</b></div>
         {cur.evScore !== null && <div>期待値<b>{r1(cur.evScore)}%</b>理想個体比</div>}
         <div>重み付け<b>{r1(cur.wIdeal)}%</b>理想個体比</div>
       </div>
@@ -104,7 +108,7 @@ export default function Result({ judged, stale, onRecheck, busy }: { judged: Jud
         {editing ? <>
           <Btn kind="primary" onClick={overwrite} disabled={stale}>{stale ? '再判定してから保存' : '上書き保存'}</Btn>
           <Btn kind="soft" onClick={save} disabled={stale}>別の個体として保存</Btn>
-        </> : <Btn kind="primary" onClick={save} disabled={stale}>{stale ? '再判定してから保存' : '保存する'}</Btn>}
+        </> : <Btn kind="primary" onClick={save} disabled={stale || saved}>{stale ? '再判定してから保存' : saved ? '保存しました' : '保存する'}</Btn>}
       </div>
       <div className="btn-row three">
         <Btn kind="soft" onClick={copy}>結果をコピー</Btn>
@@ -146,7 +150,7 @@ function ChanceBox({ r }: { r: JudgeResult }) {
   return (
     <details className="chance">
       <summary>このポケモンの厳選の確率<small>何匹つかまえれば出る？</small></summary>
-      <div className="tbl-wrap"><table className="tbl small">
+      <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl small">
         <thead><tr><th>ランク</th><th>出る確率</th><th>50%で出るまで</th><th>90%で出るまで</th></tr></thead>
         <tbody>{list.map(c => <tr key={c.rank}><td><RankBadge rank={c.rank} size="sm" /> 以上</td><td>{pc(c.p)}</td><td>{c.n50 ?? '－'}匹</td><td>{c.n90 ?? '－'}匹</td></tr>)}</tbody>
       </table></div>
@@ -269,7 +273,7 @@ function EvPane({ r, ctx }: Pane) {
       <Explain e={e} level={level} />
       <details className="more">
         <summary>くわしい数値（表）</summary>
-        <div className="tbl-wrap"><table className="kv">
+        <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="kv">
           <tbody>
             <tr><th>計算の前提</th><td>Lv{level}・進化{Math.min(ctx.evos, pev.evos)}回・スキルLv{e.skillLv}・{energyLabel}</td></tr>
             <tr><th>おてつだい回数</th><td>{nf1(total)}回<small>（日中{nf1(e.helpsDay)}・夜{nf1(e.helpsNight)}）</small></td></tr>
@@ -312,7 +316,7 @@ function Levels({ r }: { r: JudgeResult }) {
   return (
     <>
       <SecTitle>レベルごとの評価</SecTitle>
-      <div className="tbl-wrap"><table className="tbl">
+      <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
         <thead><tr><th>Lv</th><th>増えるもの</th><th>総合</th><th>ランク</th><th>上位</th><th>期待値</th></tr></thead>
         <tbody>{r.levels.map(x => (
           <tr key={x.lv} className={x.lv === r.level ? 'cur' : ''}>

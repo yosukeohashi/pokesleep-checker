@@ -3,11 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { E, XT } from '../lib/master.ts';
 import { RANK_COLOR, fmtTop, nf, nf1, type JudgeResult } from '../lib/engine.ts';
 import { useStore, setState, toast, replaceRecord } from '../lib/store.ts';
-import { allUses, mintDemand, planItems, KIND_SHORT, KIND_NAME, type ItemKind, type ItemUse, type PlanStep } from '../lib/itemplan.ts';
-import { runJudge } from '../lib/judgeClient.ts';
-import { recordToCk, buildCtx } from './Checker.tsx';
+import { allUses, mintSummary, planItems, KIND_SHORT, KIND_NAME, type ItemKind, type ItemUse, type PlanStep } from '../lib/itemplan.ts';
+import { judgeItemUse, saveItemUse } from './Checker.tsx';
 import { useTeamResult } from './Team.tsx';
-import { Card, Seg, Check, Btn, Empty, NumInput, Note, RankBadge } from '../components/ui.tsx';
+import { Card, Seg, Check, Btn, Empty, NumInput, Note, RankBadge, RecName } from '../components/ui.tsx';
 import { PokeAvatar } from '../components/icons.tsx';
 import type { SavedRecord } from '../lib/types.ts';
 
@@ -15,35 +14,27 @@ type Tab = 'all' | ItemKind;
 type Scope = 'all' | 'team' | 'grow';
 interface RankChange { a: JudgeResult; b: JudgeResult }
 
-// 判定し直した結果を覚えておく（同じ個体・同じ変更なら計算し直さない）
-const judged = new Map<string, RankChange | 'busy' | 'ng'>();
-async function judgeUse(rec: SavedRecord, mod: SavedRecord): Promise<RankChange | null> {
-  const c0 = recordToCk(rec), c1 = recordToCk(mod);
-  if (!c0 || !c1) return null;
-  const [a, b] = await Promise.all([runJudge(buildCtx(c0)), runJudge(buildCtx(c1))]);
-  return { a, b };
+// 判定し直した結果を覚えておく（同じ個体・同じ変更なら計算し直さない）。計算中のものは Promise を持って待つ
+const judged = new Map<string, Promise<RankChange | 'ng'>>();
+function judgeOnce(x: { key: string; rec: SavedRecord; mod: SavedRecord }) {
+  let p = judged.get(x.key);
+  if (!p) {
+    p = judgeItemUse(x.rec, x.mod).then(r => r || ('ng' as const), () => 'ng' as const);
+    judged.set(x.key, p);
+  }
+  return p;
 }
-// 上から順に、少しずつ裏で計算する（結果は画面の状態にも持たせて、描き直されるようにする）
+// 上から順に、少しずつ裏で計算する（結果は画面の状態に持たせて、描き直されるようにする）
 function useRankChanges(list: { key: string; rec: SavedRecord; mod: SavedRecord }[]) {
-  const [done, setDone] = useState<Record<string, RankChange | 'ng'>>(() => {
-    const o: Record<string, RankChange | 'ng'> = {};
-    judged.forEach((v, k) => { if (v !== 'busy') o[k] = v; });
-    return o;
-  });
+  const [done, setDone] = useState<Record<string, RankChange | 'ng'>>({});
   const keys = list.map(x => x.key).join('|');
   useEffect(() => {
     let alive = true;
     (async () => {
       for (const x of list) {
         if (!alive) return;
-        const have = judged.get(x.key);
-        if (have && have !== 'busy') { setDone(d => d[x.key] ? d : { ...d, [x.key]: have }); continue; }
-        if (have === 'busy') continue;
-        judged.set(x.key, 'busy');
-        let r: RankChange | 'ng';
-        try { r = (await judgeUse(x.rec, x.mod)) || 'ng'; } catch { r = 'ng'; }
-        judged.set(x.key, r);
-        if (alive) setDone(d => ({ ...d, [x.key]: r }));
+        const r = await judgeOnce(x);
+        if (alive) setDone(d => d[x.key] === r ? d : { ...d, [x.key]: r });
       }
     })();
     return () => { alive = false; };
@@ -74,7 +65,7 @@ export default function Items() {
   const rc = useRankChanges(head);
   const shown = onlyUp ? head.filter(u => { const c = rc(u.key); return c && c !== 'busy' && rankUp(c); }) : head;
   const counting = head.some(u => rc(u.key) === 'busy');
-  const demand = useMemo(() => mintDemand(uses), [uses]);
+  const mints = useMemo(() => mintSummary(records, defLv), [records, defLv]);
 
   // チームの中の個体なら、チームでの1日の伸び
   const teamGain = (u: ItemUse) => {
@@ -85,11 +76,17 @@ export default function Items() {
     const b = XT.memberCalc({ name: m.p.name, lv: m.lv, rec: u.mod }, R.hb - m.hb, R.berrySet, 'solo');
     return a && b ? (b.e.berryE + b.e.ingE + b.e.skillE) - (a.e.berryE + a.e.ingE + a.e.skillE) : null;
   };
-  const openSim = (u: { rec: SavedRecord; mod: SavedRecord }) => setState({ simPreset: { id: u.rec.id, nature: u.mod.nature, subs: (u.mod.subs || []) as string[], seeds: Number(u.mod.seeds) || 0, evos: Number(u.mod.evos) || 0 }, dash: u.rec.id });
-  const used = async (u: { rec: SavedRecord; mod: SavedRecord; label: string; kind: ItemKind }) => {
-    const r = await judgeUse(u.rec, u.mod);
+  const openSim = (u: { rec: SavedRecord; mod: SavedRecord }) => setState({ simPreset: { id: u.rec.id, minted: !!u.mod.minted, subs: (u.mod.subs || []) as string[], seeds: Number(u.mod.seeds) || 0, evos: Number(u.mod.evos) || 0 }, dash: u.rec.id });
+  const used = async (u: { rec: SavedRecord; mod: SavedRecord; label: string; kind: ItemKind; outcomes?: ItemUse['outcomes'] }) => {
+    // サブスキルのたねは、どれが上がったかを選んでもらう
+    if (u.kind === 'sub' && u.outcomes && u.outcomes.length > 1) {
+      openSim(u);
+      toast('どのサブスキルが上がったかを選んで、上書き保存してください');
+      return;
+    }
+    const r = await judgeItemUse(u.rec, u.mod);
     if (!r) { toast('計算できませんでした'); return; }
-    replaceRecord(u.rec.id, r.b.record);
+    saveItemUse(u.rec, u.mod, r.b);
     setPlan(p => p && { ...p, steps: p.steps.filter(s => !(s.rec.id === u.rec.id && s.label === u.label)) });
     toast(`${u.rec.pokemon}に${KIND_SHORT[u.kind]}を使った内容で保存しました`);
   };
@@ -116,7 +113,7 @@ export default function Items() {
                 <div key={u.key} className="use-row">
                   <button type="button" className="use-main" onClick={() => openSim(u)}>
                     <PokeAvatar p={E.pokeByName(u.rec.pokemon)} size={34} />
-                    <span className="use-who"><b>{u.rec.pokemon}</b><small>{u.rec.memo ? u.rec.memo + '・' : ''}Lv{u.lv}・{u.rec.rank} {u.rec.total === '' ? u.rec.main : u.rec.total}点</small></span>
+                    <span className="use-who"><b><RecName r={u.rec} /></b><small>{u.rec.memo ? u.rec.memo + '・' : ''}Lv{u.lv}・{u.rec.rank} {u.rec.total === '' ? u.rec.main : u.rec.total}点</small></span>
                     <span className="use-what"><span className={`use-k ${u.kind}`}>{KIND_SHORT[u.kind]}</span><small>{u.label}</small></span>
                     <span className="use-g">+{nf1(u.pct)}%<small>+{nf(u.gain)}/日</small>{tg !== null && Math.abs(tg) >= 1 && <small className="good-t">チーム +{nf(tg)}/日</small>}</span>
                     <span className="use-rank">{c === 'busy' ? <span className="muted">…</span> : c ? <><span className="rk-pair"><RankBadge rank={c.a.rankObj.rank} size="sm" />→<RankBadge rank={c.b.rankObj.rank} size="sm" /></span><small>{nf1(c.a.total)}→{nf1(c.b.total)}点・上位{fmtTop(c.b.topPct)}</small></> : '－'}</span>
@@ -133,7 +130,7 @@ export default function Items() {
       <Card title="持っている数で計画" sub="伸びの合計がいちばん大きくなる使い方">
         <div className="inv">
           {(['mint', 'sub', 'skill'] as const).map(k => (
-            <label key={k}><span>{KIND_NAME[k]}</span><NumInput value={inv[k]} min={0} max={30} width={70} label={`${KIND_NAME[k]}の数`} onChange={v => { setInv({ ...inv, [k]: v }); setPlan(null); }} /><small>個</small></label>
+            <label key={k}><span>{KIND_NAME[k]}</span><NumInput value={inv[k]} min={0} max={k === 'mint' ? 2 : 30} width={70} label={`${KIND_NAME[k]}の数`} onChange={v => { setInv({ ...inv, [k]: v }); setPlan(null); }} /><small>個</small></label>
           ))}
         </div>
         <div className="btn-line"><Btn kind="primary" small onClick={() => setPlan(planItems(records, inv, defLv))}>計画を作る</Btn></div>
@@ -147,18 +144,16 @@ export default function Items() {
         </> : <Note>この数で伸びる使い方はありません。</Note>)}
       </Card>
 
-      <Card title="ほしいミントの集計" sub={demand.length ? `${demand.reduce((t, d) => t + d.n, 0)}匹が伸びる` : ''}>
-        {demand.length ? (
+      <Card title="まっしろミントのまとめ" sub={mints.up.length ? `${mints.up.length}匹が伸びる` : ''}>
+        {mints.up.length ? (
           <div className="demand">
-            {demand.map(d => (
-              <div key={d.nature} className="dm-row">
-                <b>{d.nature}</b><span className="dm-n">{d.n}匹</span>
-                <span className="dm-who">{d.recs.slice(0, 6).map(r => <button type="button" key={r.id} title={r.pokemon + (r.memo ? '｜' + r.memo : '')} onClick={() => setState({ dash: r.id })}><PokeAvatar p={E.pokeByName(r.pokemon)} size={20} /></button>)}{d.recs.length > 6 && <small>…</small>}</span>
-              </div>
-            ))}
+            <div className="dm-row"><b>使うと伸びる</b><span className="dm-n">{mints.up.length}匹</span>
+              <span className="dm-who">{mints.up.slice(0, 8).map(({ rec: r, pct }) => <button type="button" key={r.id} title={`${r.pokemon}（${r.nature}）+${nf1(pct)}%`} aria-label={`${r.pokemon}（${r.nature}）を開く`} onClick={() => setState({ dash: r.id })}><PokeAvatar p={E.pokeByName(r.pokemon)} size={20} /></button>)}{mints.up.length > 8 && <small>…</small>}</span></div>
+            {mints.down.length > 0 && <div className="dm-row"><b>使うと下がる</b><span className="dm-n">{mints.down.length}匹</span>
+              <span className="dm-who">{mints.down.slice(0, 8).map(({ rec: r, pct }) => <button type="button" key={r.id} title={`${r.pokemon}（${r.nature}）${nf1(pct)}%`} aria-label={`${r.pokemon}（${r.nature}）を開く`} onClick={() => setState({ dash: r.id })}><PokeAvatar p={E.pokeByName(r.pokemon)} size={20} /></button>)}{mints.down.length > 8 && <small>…</small>}</span></div>}
           </div>
-        ) : <p className="muted">ミントで伸びる個体はありません。</p>}
-        <p className="cap">ミントで性格を変えると伸びる個体を、変えたい性格ごとに数えています。多い性格のミントから集めると効率的です。</p>
+        ) : <p className="muted">まっしろミントで伸びる個体はありません。</p>}
+        <p className="cap">まっしろミントは、性格の上がる・下がる効果をどちらもなくすアイテムです（好きな性格には変えられません）。下がっている能力のほうが大事な個体ほど伸びます。持てるのは2個までです。</p>
       </Card>
     </div>
   );

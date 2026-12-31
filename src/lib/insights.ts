@@ -181,7 +181,7 @@ export function reachPlan(R: TeamResult, records: SavedRecord[], mode: string, d
 }
 
 // ---------- 共有リンク ----------
-const SHARE_KEYS: (keyof SavedRecord)[] = ['id', 'date', 'ts', 'pokemon', 'inputName', 'memo', 'type', 'typeLabel', 'specialtyLabel', 'optionText', 'capLabel', 'topPct', 'idealPct', 'relative',
+const SHARE_KEYS: (keyof SavedRecord)[] = ['pokemon', 'inputName', 'memo', 'type', 'typeLabel', 'specialtyLabel', 'optionText', 'capLabel', 'topPct', 'idealPct', 'relative',
   'styleLabel', 'verdict', 'medalLabel', 'nature', 'subs', 'ing30', 'ing60', 'target', 'scores', 'main', 'rank', 'total', 'evScore', 'weightIdeal', 'evValue', 'evTop', 'evos', 'seeds', 'energyLabel', 'curLv'];
 const b64url = (bytes: Uint8Array) => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64url = (t: string) => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
@@ -197,7 +197,16 @@ export function parseShare(hash: string): SavedRecord | null {
   if (!m) return null;
   try {
     const o = JSON.parse(new TextDecoder().decode(unb64url(m[1])));
-    if (!o || typeof o.pokemon !== 'string' || !E.pokeByName(o.pokemon)) return null;
-    return { memo: '', inputName: '', tags: [], status: '候補', subs: [], scores: { berry: '', ingredient: '', skill: '', all: '' }, ...o } as SavedRecord;
+    if (!o || typeof o !== 'object' || typeof o.pokemon !== 'string' || !E.pokeByName(o.pokemon)) return null;
+    // 決まった項目だけを、決まった形で受け取る（メモ・タグ・状態などは入れさせない）
+    const pick: Record<string, unknown> = {};
+    SHARE_KEYS.forEach(k => {
+      const v = (o as Record<string, unknown>)[k];
+      if (k === 'memo' || v === undefined || v === null) return;
+      if (k === 'subs') { if (Array.isArray(v)) pick.subs = v.slice(0, 5).map(x => typeof x === 'string' ? x.slice(0, 40) : ''); return; }
+      if (k === 'scores') { if (typeof v === 'object') { const sc = v as Record<string, unknown>; pick.scores = Object.fromEntries(['berry', 'ingredient', 'skill', 'all'].map(n => [n, typeof sc[n] === 'number' ? sc[n] : ''])); } return; }
+      if (typeof v === 'number' || (typeof v === 'string' && v.length <= 80)) pick[k] = v;
+    });
+    return { id: 'shared', date: '', ts: 0, memo: '', inputName: '', tags: [], status: '候補', subs: [], scores: { berry: '', ingredient: '', skill: '', all: '' }, ...pick } as unknown as SavedRecord;
   } catch { return null; }
 }

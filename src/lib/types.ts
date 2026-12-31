@@ -137,5 +137,7 @@ export interface SavedRecord {
   main: Num; rank: string; total: Num; evScore: Num; weightIdeal: Num;
   evValue: Num; evTop: Num; evos: Num; seeds: Num; energyLabel: string; curLv: Num;
   tags: string[]; status: string;
+  /** まっしろミントを使った（性格の補正がない）。nature はゲームの表示どおり元の名前のまま */
+  minted?: boolean;
 }
 export type RecordDraft = Omit<SavedRecord, 'id' | 'date' | 'ts' | 'upd' | 'tags' | 'status'>;

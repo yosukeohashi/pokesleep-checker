@@ -35,7 +35,7 @@ export default function Dict() {
       {tab === 'skill' && <Skills />}
       {tab === 'sub' && <>
         <Note>解放レベル：{M.levels.map(l => 'Lv' + l.lv).join('・')}。重みは個体値チェッカーの評価（きのみ型／食材型／スキル型）。</Note>
-        <div className="tbl-wrap"><table className="tbl">
+        <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
           <thead><tr><th>サブスキル</th><th>効果</th><th>重み</th></tr></thead>
           <tbody>{M.subskills.map(s => <tr key={s.name}><td><SubDot rank={s.rank} />{s.name}<br /><small className="muted">{RK[s.rank]}{M.subSeedUpgrade[s.name] && `・たねで→${M.subSeedUpgrade[s.name]}`}</small></td><td className="wrap small">{SUB_DESC[s.name] || ''}</td><td>{s.w.join('/')}</td></tr>)}</tbody>
         </table></div>
@@ -60,7 +60,7 @@ function Skills() {
             <div className="item-card" key={name}>
               <div className="hd"><span className="nm">{name}</span><span className="sub">最大Lv{sk.max}・{finals.length}匹</span></div>
               <details><summary>レベルごとの効果と持っているポケモン</summary>
-                <div className="tbl-wrap"><table className="tbl small">
+                <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl small">
                   <tbody>
                     <tr><th>Lv</th>{sk.rp.map((_, i) => <th key={i}>{i + 1}</th>)}</tr>
                     <tr><td>評価値</td>{sk.rp.map((v, i) => <td key={i}>{nf(v)}</td>)}</tr>
@@ -86,7 +86,7 @@ function Natures() {
   return (
     <>
       <Note>上がる能力（↑）と下がる能力（↓）の倍率：{STAT_KEYS.map(k => <span key={k}><br />{STAT_LABEL[k]}：{eff[k]}</span>)}</Note>
-      <div className="tbl-wrap"><table className="tbl">
+      <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
         <thead><tr><th>性格</th><th>↑</th><th>↓</th></tr></thead>
         <tbody>{M.natures.map(n => <tr key={n.name}><td>{n.name}</td><td className="up">{n.up ? STAT_SHORT[n.up] : '－'}</td><td className="down">{n.down ? STAT_SHORT[n.down] : '－'}</td></tr>)}</tbody>
       </table></div>

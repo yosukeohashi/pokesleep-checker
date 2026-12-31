@@ -1062,3 +1062,74 @@ details.more summary, details.stock summary, .item-card details summary { cursor
 .shot-thumb.big { cursor: zoom-out; }
 .shot-thumb.big img { max-height: none; width: 100%; }
 .cut-who .rb, .tbl-who .rb { flex: 0 0 auto; }
+
+/* ---------- 点検で直したところ（2026-12-31） ---------- */
+/* 上と下の帯：うしろの文字が透けないように */
+.topbar, .nav { background: color-mix(in srgb, var(--bg) 97%, transparent); }
+.steps { background: var(--bg); }
+.tabbar { background: color-mix(in srgb, var(--surface) 98%, transparent); }
+/* パソコンの左上の名前：「チェッ／カー」と切れないように */
+@media (min-width: 1024px) { .brand b { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-break: strict; } }
+/* チームの週の表：数字は切らずに右よせ、ラベルは折り返す */
+.team-week td, .team-week th { white-space: normal; }
+.team-week td.num, .team-week td:last-child { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+/* 日付・名前なしの入力欄も、ほかと同じ見た目に */
+input[type=date], input:not([type]) { width: 100%; border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius-sm); padding: 9px 11px; font-size: 15px; min-width: 0; color: var(--text); box-sizing: border-box; }
+:root.dark input[type=date] { color-scheme: dark; }
+/* 選んでいないチップも読める濃さに */
+.tab-pick .chip:not(.on), .col-pick .chip:not(.on) { color: var(--text); }
+/* たためるカードの見出しは折り返さない。性格の効果のチップも1行に */
+.fold-btn h2, details.card > summary h2, details.card > summary b { flex-shrink: 0; white-space: nowrap; }
+.nature-info span, .nature-fx span { white-space: nowrap; }
+/* 押しやすい大きさ（スマホで40px以上） */
+@media (max-width: 1023px) {
+  .page-hint button { min-width: 40px; min-height: 40px; }
+  .hp-more { min-height: 36px; display: inline-flex; align-items: center; }
+  .fold-btn { min-height: 40px; align-items: center; }
+  .seg button { min-height: 36px; }
+  .search-btn { min-width: 40px; min-height: 40px; }
+  .dm-who button { min-width: 36px; min-height: 36px; }
+}
+/* パソコンの判定結果の列：上が切れないように */
+@media (min-width: 1024px) { .ck-side { top: 72px; max-height: calc(100vh - 88px); } }
+/* 名前の候補 */
+.q-hits { margin-top: 8px; }
+.q-hits .chip { min-height: 34px; }
+.evo-as { display: inline; margin-left: 6px; font-size: 11px; color: var(--muted); font-weight: 600; }
+/* 手持ちのカード：あまり使わない操作は「…」の中へ */
+.more-menu { position: relative; display: inline-block; }
+.more-menu > summary { list-style: none; cursor: pointer; border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; min-width: 40px; min-height: 34px; display: grid; place-items: center; font-weight: 900; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 15; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(20, 26, 60, .2); padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+.more-pop .btn, .more-pop a { justify-content: flex-start; }
+/* ランクCは色も変えて、Dと見分けやすく */
+.rb-C { --rk: #3f7a72; } :root.dark .rb-C { --rk: #7cc9bd; }
+/* アイテムの種類の切りかえ：横に続くことが分かるように */
+.items-tabs { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+@media (min-width: 560px) { .items-tabs { -webkit-mask-image: none; mask-image: none; } }
+.frec-list em { font-style: normal; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tabbar button { position: relative; } .tab-dot { position: absolute; top: 6px; right: calc(50% - 16px); width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+/* 読み上げ用・本文へ */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: var(--brand); color: var(--brand-ink, #fff); padding: 10px 14px; border-radius: 10px; font-weight: 800; }
+.skip:focus { top: 8px; }
+main.main:focus { outline: none; }
+/* コントラスト：透かしをやめて色で薄くする */
+.hbar span { color: #1d2440; text-shadow: 0 0 3px rgba(255, 255, 255, .6); }
+.quick button.on { color: var(--brand-ink, #fff); }
+:root.dark .quick button.on { color: #0d1022; }
+.next-steps li.dim { opacity: 1; color: var(--muted); }
+.next-steps li.dim b, .next-steps li.dim span { color: var(--muted); }
+.done-tag { font-size: 11px; font-weight: 800; background: var(--surface-3, var(--surface-2)); border-radius: 99px; padding: 0 6px; margin-right: 6px; }
+.badge-c { opacity: 1; color: var(--muted); }
+.badge-c.got { color: var(--text); }
+.ds-ing.off { opacity: 1; color: var(--muted); border-style: dashed; }
+.ds-ing.off .ic { opacity: .45; }
+/* 幅320pxでもはみ出さない */
+.fold-btn { flex-wrap: wrap; min-width: 0; }
+.fold-btn h2 small { white-space: normal; }
+.chip { max-width: 100%; }
+.tbl-wrap:focus-visible { outline: 2px solid var(--brand); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto !important; } }
+details.card > summary > span:first-child { white-space: nowrap; flex-shrink: 0; }
+@media (min-width: 1024px) { .brand b { word-break: keep-all; } }

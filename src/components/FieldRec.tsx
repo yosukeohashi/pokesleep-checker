@@ -24,12 +24,13 @@ export function FieldRecCard({ home }: { home?: boolean }) {
     {!home && <div className="frec-list">
       {list.slice().sort((a, b) => b.total - a.total).map(x => (
         <div key={x.i} className={x.i === pk.best.i ? 'on' : ''}>
-          <span>{x.name}</span><span className="rs-rank">{x.rank}</span><b>{nf(x.total)}</b>
+          <span>{x.name}</span><span className="rs-rank">{x.rank}</span><b>{nf(x.total)}{x.i !== pk.best.i && <em> {Math.round((x.total / pk.best.total - 1) * 100)}%</em>}</b>
           {x.newMons.length > 0 && <small>未所持に出会った：{x.newMons.length}種</small>}
         </div>
       ))}
     </div>}
-    {list.some(x => x.note) && pk.best.note && <p className="cap">{pk.best.note}</p>}
+    {pk.best.note && <p className="cap">{pk.best.note}</p>}
+    {!home && <p className="cap">同じ数字が並ぶフィールドは、チームのポケモンの好きなきのみがどれも合わないところです（そのぶんの上乗せがないため同じになります）。</p>}
   </>;
   if (home) return body;
   return <Card title="今週のフィールドのおすすめ" sub="今のチームの予測とリサーチの記録から">{body}<p className="cap">予測は「チーム」のページの1週間の予測と同じ計算（料理の設定・イベントも反映）です。</p></Card>;

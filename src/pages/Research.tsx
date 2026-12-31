@@ -39,7 +39,7 @@ export default function Research() {
 function AddLog() {
   const team = useStore(s => s.team);
   const last = useStore(s => s.research[0]);
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(''); // 空なら記録するときの今日
   const [field, setField] = useState<number>(last ? last.field : team.field);
   const [rank, setRank] = useState(last ? last.rank : '');
   const [mons, setMons] = useState<string[]>([]);
@@ -49,14 +49,14 @@ function AddLog() {
   const hits = kq ? M.pokemon.filter(p => p.name.includes(kq)).slice(0, 8) : [];
   const add = (n: string) => { setMons(mons.concat([n])); setQ(''); };
   const save = () => {
-    addResearch({ date, field, rank, mons, note: note.trim() || undefined });
+    addResearch({ date: date || today(), field, rank, mons, note: note.trim() || undefined });
     setMons([]); setNote('');
     toast(`${mons.length}匹の出会いを記録しました`);
   };
   return (
     <Card title="きょうのリサーチを記録" sub="出会ったポケモン">
       <div className="rs-form">
-        <Field label="日付"><input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
+        <Field label="日付"><input type="date" value={date || today()} max={today()} onChange={e => setDate(e.target.value)} /></Field>
         <Field label="フィールド"><select value={field} onChange={e => setField(Number(e.target.value))}>{M.extra.islands.map((s, i) => <option key={s.name} value={i}>{s.name}</option>)}</select></Field>
         <Field label="ランク（任意）"><select value={rank} onChange={e => setRank(e.target.value)}><option value="">—</option>{M.extra.rankNames.map(r => <option key={r}>{r}</option>)}</select></Field>
       </div>
@@ -68,6 +68,7 @@ function AddLog() {
       {mons.length > 0 && <div className="chip-row rs-picked">{mons.map((n, i) => <Chip key={i} on onClick={() => setMons(mons.filter((_, j) => j !== i))}>{n} ✕</Chip>)}</div>}
       <Field label="メモ（任意）"><input value={note} onChange={e => setNote(e.target.value)} placeholder="例：色違い・イベント中" /></Field>
       <Btn kind="primary" disabled={!mons.length} onClick={save}>記録する</Btn>
+      {!mons.length && <p className="cap">出会ったポケモンを1匹以上入れると記録できます。</p>}
     </Card>
   );
 }
@@ -92,9 +93,9 @@ function Stats() {
       </div>
       {target && <>
         <h3 className="sec-title"><span>{target}：フィールドごと</span></h3>
-        <div className="tbl-wrap"><table className="tbl">
+        <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
           <thead><tr><th>フィールド</th><th>記録</th><th>出会った</th><th>1回あたり</th><th>出会うまで</th></tr></thead>
-          <tbody>{st.sort((a, b) => b.rate - a.rate).map(x => <tr key={x.i}><td>{x.name}</td><td className="num">{x.n}回</td><td className="num">{x.hit}匹</td><td className="num">{x.rate ? (Math.round(x.rate * 100) / 100) : 0}匹</td><td className="num">{x.rate ? `約${nf(Math.max(1, Math.ceil(1 / x.rate)))}回` : '—'}</td></tr>)}</tbody>
+          <tbody>{st.slice().sort((a, b) => b.rate - a.rate).map(x => <tr key={x.i}><td>{x.name}</td><td className="num">{x.n}回</td><td className="num">{x.hit}匹</td><td className="num">{x.rate ? (Math.round(x.rate * 100) / 100) : 0}匹</td><td className="num">{x.rate ? `約${nf(Math.max(1, Math.ceil(1 / x.rate)))}回` : '—'}</td></tr>)}</tbody>
         </table></div>
         <p className="cap">「出会うまで」は、これまでの記録の割合から出した目安です。記録が少ないうちはぶれます（各フィールド10回以上で目安になります）。</p>
       </>}

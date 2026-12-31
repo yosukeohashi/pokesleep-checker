@@ -43,6 +43,12 @@ export function runJudge(ctx: Ctx): Promise<JudgeResult> {
   });
 }
 // 自動追加でポケモンが増えたら、Workerのデータも作り直す
+/** 判定の準備（Worker を作ってデータを渡す）を、手が空いたときに先にしておく */
+export function warmJudge() {
+  const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void };
+  const go = () => { getWorker(); };
+  if (w.requestIdleCallback) w.requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
+}
 export function resetJudgeWorker() {
   if (worker) { worker.terminate(); worker = null; }
 }

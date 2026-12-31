@@ -119,7 +119,7 @@ test('保存した個体を修正して上書き・アイテムを使ったら�
   await page.locator('button.open-btn').first().click();
   await expect(page.locator('.dash')).toBeVisible();
   const sim = page.locator('.card', { hasText: 'アイテムを使ったら' });
-  await sim.locator('select[aria-label="性格"]').selectOption('ひかえめ');
+  await sim.locator('.seg button', { hasText: '使う（補正なし）' }).click();
   await sim.locator('select[aria-label="Lv10のサブスキル"]').selectOption('おてつだいスピードM');
   await expect(sim.locator('.sim-tbl')).toContainText('総合点', { timeout: 20_000 });
   await expect(sim.locator('.sim-tbl tr', { hasText: '総合点' }).locator('td').nth(2)).toContainText('+');
@@ -146,16 +146,18 @@ test('アイテムのページ：一覧・ランクの変化・計画・ミン�
   await page.goto('#items');
   await expect(page.locator('.use-row').first()).toBeVisible();
   await expect(page.locator('.use-row').first().locator('.use-rank')).toContainText('→', { timeout: 30_000 });
-  await page.locator('.seg button', { hasText: 'ミント' }).first().click();
-  await expect(page.locator('.use-k.mint').first()).toBeVisible();
+  // まっしろミントは「補正なし」にするだけ（好きな性格には変えない）
+  await expect(page.locator('.use-what', { hasText: /→(?!補正なし)[ぁ-ん]+$/ })).toHaveCount(0);
   await page.getByRole('button', { name: '計画を作る' }).click();
   await expect(page.locator('.card', { hasText: '持っている数で計画' }).locator('.next-steps li').first()).toBeVisible();
-  await expect(page.locator('.dm-row').first()).toBeVisible();
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!).map((r: { nature: string }) => r.nature).join());
+  await expect(page.locator('.card', { hasText: 'まっしろミントのまとめ' })).toBeVisible();
+  const before = await page.evaluate(() => localStorage.getItem('pks2_records'));
+  // サブスキルのたねで上がる候補が2つ以上なら、どれが上がったかを選ぶためにダッシュボードが開く。そうでなければそのまま上書き
   await page.locator('.use-row').first().getByRole('button', { name: '使った' }).click();
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pks2_records')!).map((r: { nature: string }) => r.nature).join())).not.toBe(before);
+  await expect.poll(async () => (await page.evaluate(() => localStorage.getItem('pks2_records'))) !== before || await page.locator('#item-sim').isVisible()).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.goto('#items');
   // 行を押すとダッシュボードの「使ったら」がその中身で開く
-  await page.locator('.seg button', { hasText: 'すべて' }).first().click();
   await page.locator('.use-main').first().click();
   await expect(page.locator('#item-sim .sim-tbl')).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
@@ -232,9 +234,9 @@ test('第3弾：声で入力・サブスキル解放・表・整理・育成の�
   // 手持ち：Lvを入れると、開いたサブスキルを知らせる
   await page.goto('#box');
   const first = page.locator('.rec-card', { hasText: 'さみしがり' });
-  await first.getByLabel(/いまのレベル/).fill('70');
+  await first.getByLabel(/いまのレベル/).fill('60');
   await page.waitForTimeout(1500);
-  await first.getByLabel(/いまのレベル/).fill('75');
+  await first.getByLabel(/いまのレベル/).fill('70');
   await expect(page.locator('.toast')).toContainText('4つ目のサブスキル', { timeout: 5000 });
   await expect(first.locator('.review-line')).toBeVisible();
   // 表で比べる
@@ -260,8 +262,7 @@ test('第3弾：声で入力・サブスキル解放・表・整理・育成の�
   // チームに入れてから、リサーチを記録 → フィールドのおすすめ
   await page.goto('#box');
   await page.locator('.rec-card').first().getByRole('button', { name: 'チームに入れる' }).click();
-  await expect(page).toHaveURL(/#team/);
-  await expect(page.locator('main.main')).toContainText('1週間');
+  await expect(page.locator('.toast')).toContainText('枠目に');
   await page.goto('#research');
   await page.getByLabel('出会ったポケモンを名前で探す').fill('ぴかちゅう');
   await page.getByLabel('出会ったポケモンを名前で探す').press('Enter');
@@ -287,5 +288,34 @@ test('読み取りに使ったスクショを個体と一緒に残す（AIの返
   await page.goto('#box');
   await page.locator('.rec-card .hd').first().click();
   await expect(page.locator('.shot-thumb img')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('点検：キーボードで使える（ダイアログのフォーカス・Esc・本文へ）・名前の候補', async ({ page }) => {
+  const errors = errorsOf(page);
+  await page.goto('#checker');
+  // 名前の候補（「いーぶい」でイーブイが選ばれる）
+  await page.locator('#cardPoke input[type=search]').fill('いーぶい');
+  await expect(page.locator('#cardPoke select[aria-label="ポケモン"]')).toHaveValue('イーブイ');
+  // 声・文字の入力：開くと入力欄にフォーカス、Escで閉じてボタンに戻る
+  const btn = page.getByRole('button', { name: '🎤 声・文字で' });
+  await btn.click();
+  await expect(page.getByLabel('声・文字の入力')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await expect(btn).toBeFocused();
+  // さがす：Tab が中にとどまる
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('.pal input')).toBeFocused();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.pal'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pal')).toHaveCount(0);
+  // 本文へ
+  await page.goto('#home');
+  await page.reload();
+  await page.locator('body').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('a.skip')).toBeFocused();
   expect(errors).toEqual([]);
 });

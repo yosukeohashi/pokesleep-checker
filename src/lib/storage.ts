@@ -90,7 +90,8 @@ function fromRow(c: string[]): SavedRecord {
   };
 }
 
-const cell = (x: unknown) => { const s = String(x); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+// 表計算ソフトで式として動かないよう、= + @ や「-文字」で始まる文字には ' を付ける（数字のマイナスはそのまま）
+const cell = (x: unknown) => { let s = String(x); if (/^[=+@\t\r]/.test(s) || /^-[^\d.]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export function recordsToCsv(records: SavedRecord[]) {
   return ([HEADERS] as unknown[][]).concat(records.map(toRow)).map(r => r.map(cell).join(',')).join('\n') + '\n';
 }

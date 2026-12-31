@@ -63,7 +63,7 @@ export default function Team() {
               {m.name && (
                 <select value={m.rec} onChange={e => { const r = records.find(x => x.id === e.target.value); setMember(i, { rec: e.target.value, lv: r && Number(r.curLv) ? Number(r.curLv) : m.lv }); }} aria-label="個体">
                   <option value="">補正なし・サブスキルなし</option>
-                  {records.filter(r => r.pokemon === m.name).map(r => <option key={r.id} value={r.id}>{r.rank} {r.nature}・{(r.subs || []).filter(Boolean).slice(0, 2).join('／')}{r.memo ? '｜' + r.memo : ''}</option>)}
+                  {records.filter(r => r.pokemon === m.name).map(r => <option key={r.id} value={r.id}>{r.rank} {[r.nature, (r.subs || []).filter(Boolean).slice(0, 2).join('／')].filter(Boolean).join('・')}{r.memo ? '｜' + r.memo : ''}</option>)}
                 </select>
               )}
             </div>
@@ -87,7 +87,7 @@ function TeamOut({ R }: { R: TeamResult }) {
       <HBar parts={[{ w: R.berryE / totalE * 100, color: TYPE_COLOR.berry, label: 'きのみ' }, { w: R.ingE / totalE * 100, color: TYPE_COLOR.ingredient, label: '食材' }, { w: R.skillE / totalE * 100, color: TYPE_COLOR.skill, label: R.skillE / totalE > 0.1 ? 'スキル' : '' }]} />
       <p className="cap">エナジーの内訳（スキルはエナジーを生むスキルだけ）</p>
       <Note>おてつだいボーナス {R.hb}個（チーム全員のおてつだい時間 −{R.hb * 5}％）｜好きなきのみ：{R.berrySet.size ? [...R.berrySet].join('・') : '未設定'}</Note>
-      <div className="tbl-wrap"><table className="tbl">
+      <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
         <thead><tr><th>ポケモン</th><th>Lv</th><th>きのみ</th><th>食材</th><th>スキル</th></tr></thead>
         <tbody>
           {R.res.filter(x => !!x).map((r, i) => (
@@ -189,7 +189,7 @@ function Week({ R }: { R: TeamResult }) {
             <Tiles cols={2} items={[{ label: '1週間の合計', value: nf(F.total), sub: 'エナジー' }, { label: R.isl.name, value: rn[F.idx], sub: F.next ? `次まであと${nf(F.next - F.total)}` : '最高ランク' }]} />
             {F.next && <div className="progress"><span style={{ width: `${Math.min(100, (F.total - lo) / Math.max(1, hi - lo) * 100)}%` }} /><small>{rn[F.idx]} → {rn[F.idx + 1]}</small></div>}
             <HBar parts={[{ w: F.berry / F.total * 100, color: TYPE_COLOR.berry, label: 'きのみ' }, { w: F.skill / F.total * 100, color: TYPE_COLOR.skill, label: F.skill / F.total > 0.1 ? 'スキル' : '' }, { w: F.cook / F.total * 100, color: '#8a5cd1', label: '料理' }]} />
-            <div className="tbl-wrap"><table className="tbl"><tbody>
+            <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl team-week"><tbody>
               <tr><td>きのみ（1日{nf(R.berryE)}×7）</td><td>{nf(F.berry)}</td></tr>
               <tr><td>スキルのエナジー</td><td>{nf(F.skill)}</td></tr>
               <tr><td>料理 21回（{F.plan.cat}{W.great ? '・大成功込み' : ''}）</td><td>{nf(F.cook)}</td></tr>

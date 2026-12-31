@@ -115,7 +115,7 @@ export function Grow() {
           have > 0 && { label: have >= totalC ? '足りています' : 'あと', value: have >= totalC ? '✓' : nf(totalC - have), sub: have >= totalC ? '' : '個', color: have >= totalC ? 'var(--good)' : 'var(--bad)' }
         ]} />
         {s.steps.length > 0 && (
-          <div className="tbl-wrap"><table className="tbl">
+          <div className="tbl-wrap" tabIndex={0} role="region" aria-label="表（横にスクロールできます）"><table className="tbl">
             <thead><tr><th>到達Lv</th><th>アメ（累計）</th><th>かけら（累計）</th><th>できること</th></tr></thead>
             <tbody>{s.steps.map(t => <tr key={t.lv}><td>Lv{t.lv}</td><td>{nf(t.candies)}</td><td>{nf(t.shards)}</td><td className="wrap">{MILESTONE[t.lv] || ''}</td></tr>)}</tbody>
           </table></div>

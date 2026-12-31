@@ -22,3 +22,25 @@ describe('声・文字の入力', () => {
     expect(p.subskills?.slice(0, 2)).toEqual(['げんき回復ボーナス', '睡眠EXPボーナス']);
   });
 });
+
+describe('声・文字の入力（点検で見つかった言い方）', () => {
+  it('「食材S」だけでも入る', () => {
+    expect(parseSpoken('エルフーン さみしがり おてスピS 食材S').subskills?.slice(0, 2)).toEqual(['おてつだいスピードS', '食材確率アップS']);
+  });
+  it('「所持 エルフーン」でエルをLと読まない', () => {
+    const p = parseSpoken('さみしがり 所持 エルフーン');
+    expect(p.pokemon).toBe('エルフーン');
+    expect(p.subskills?.[0]).toBe('最大所持数アップS');
+  });
+  it('「所持数 Lv50」のLをレア度と読まない', () => {
+    const p = parseSpoken('カビゴン 所持数 Lv50');
+    expect(p.level).toBe(50);
+    expect(p.subskills?.[0]).toBe('最大所持数アップS');
+  });
+  it('レベルの言い方いろいろ・範囲外は入れない', () => {
+    expect(parseSpoken('30レベ ピカチュウ').level).toBe(30);
+    expect(parseSpoken('レベル三十 ピカチュウ').level).toBe(30);
+    expect(parseSpoken('Lv.25 ピカチュウ').level).toBe(25);
+    expect(parseSpoken('レベル130 ピカチュウ').level).toBeNull();
+  });
+});

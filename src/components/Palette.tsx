@@ -1,4 +1,4 @@
-import { RankBadge } from './ui.tsx';
+import { RankBadge, useDialog } from './ui.tsx';
 // さがす（⌘K / Ctrl+K）：ページ・保存した個体・ポケモン・よく使う操作に、すぐ飛べる
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, toKatakana } from '../lib/master.ts';
@@ -49,26 +49,28 @@ export default function Palette({ pages, onClose }: { pages: [string, string][];
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(v => Math.min(shown.length - 1, v + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(v => Math.max(0, v - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(shown[sel]); }
-    else if (e.key === 'Escape') onClose();
   };
+  const box = useRef<HTMLDivElement>(null);
+  useDialog(box, onClose);
   useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [sel]);
 
   let lastGroup = '';
   return (
     <div className="pal-bg" onClick={onClose}>
-      <div className="pal" role="dialog" aria-label="さがす" onClick={e => e.stopPropagation()}>
+      <div className="pal" role="dialog" aria-modal="true" aria-label="さがす" ref={box} onClick={e => e.stopPropagation()}>
         <div className="pal-in">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-          <input ref={input} value={q} onChange={e => { setQ(e.target.value); setSel(0); }} onKeyDown={onKey} placeholder="ポケモン・保存した個体・ページをさがす" aria-label="さがす" />
+          <input ref={input} value={q} onChange={e => { setQ(e.target.value); setSel(0); }} onKeyDown={onKey} placeholder="ポケモン・保存した個体・ページをさがす" aria-label="さがす"
+            role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-activedescendant={shown[sel] ? 'pal-o' + sel : undefined} />
           <kbd>esc</kbd>
         </div>
-        <div className="pal-list" ref={list} role="listbox">
+        <div className="pal-list" ref={list} role="listbox" id="pal-list" aria-label="さがした結果">
           {shown.length === 0 && <p className="muted pal-none">見つかりませんでした</p>}
           {shown.map((i, n) => {
             const head = i.group !== lastGroup ? <div className="pal-g" key={'g' + i.key}>{i.group}</div> : null;
             lastGroup = i.group;
             return [head, (
-              <button type="button" role="option" aria-selected={n === sel} key={i.key} className={n === sel ? 'on' : ''} onMouseEnter={() => setSel(n)} onClick={() => pick(i)}>
+              <button type="button" role="option" id={'pal-o' + n} tabIndex={-1} aria-selected={n === sel} key={i.key} className={n === sel ? 'on' : ''} onMouseEnter={() => setSel(n)} onClick={() => pick(i)}>
                 <span className="pal-ic">{i.icon || '›'}</span>
                 <span className="pal-t"><b>{i.label}</b>{i.sub && <small>{i.sub}</small>}</span>
               </button>

@@ -1,7 +1,7 @@
 // ホーム（ダッシュボード）：手持ち・チーム・育成・目標・記録を1画面で見わたす。カードは並べかえ・非表示ができる
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { M, E, XT, eventOf, cookCap, sortedEvPokemon, BUILT_ADDED } from '../lib/master.ts';
-import { RANK_COLOR, TYPE_SHORT, fmtTop, nf, nf1 } from '../lib/engine.ts';
+import { RANK_COLOR, TYPE_SHORT, fmtTop, nf, nf1, topText } from '../lib/engine.ts';
 import { useStore, setState, update, go, toast } from '../lib/store.ts';
 import { syncNow, cloudReady, pendingCount } from '../lib/cloud.ts';
 import { itemUses, evoGains, wantedPokemon, reachPlan, goalChance } from '../lib/insights.ts';
@@ -9,7 +9,7 @@ import { weeklyReport } from '../lib/report.ts';
 import { BADGES, earnedNow } from '../lib/badges.ts';
 import { buzz } from '../lib/feel.ts';
 import { useT } from '../lib/i18n.ts';
-import { Btn, Badge, Modal, Note, RankBadge } from '../components/ui.tsx';
+import { Btn, Badge, Modal, Note, RankBadge, RecName } from '../components/ui.tsx';
 import { Donut, BarList, HistoryChart, WeekChart, type HistPoint } from '../components/charts.tsx';
 import { PokeAvatar, BerryIcon } from '../components/icons.tsx';
 import { scoreOf } from './SavedList.tsx';
@@ -20,7 +20,7 @@ import { FieldRecCard } from '../components/FieldRec.tsx';
 import type { SavedRecord } from '../lib/types.ts';
 import type { MemberResult } from '../lib/extras.ts';
 
-const MILESTONES: [number, string][] = [[10, 'サブスキル1つ目'], [25, 'サブスキル2つ目'], [30, '食材2つ目'], [50, 'サブスキル3つ目'], [60, '食材3つ目'], [75, 'サブスキル4つ目'], [100, 'サブスキル5つ目']];
+const MILESTONES: [number, string][] = ([...M.levels.map((l, i): [number, string] => [l.lv, `サブスキル${i + 1}つ目`]), [30, '食材2つ目'], [60, '食材3つ目']] as [number, string][]).sort((a, b) => a[0] - b[0]);
 
 // ホームのカード（この順番が初期の並び）
 export const HOME_CARDS: [string, string][] = [
@@ -375,7 +375,7 @@ export default function Home() {
       {needWeek <= 0 ? <div className="keep best"><div className="keep-h"><b>今のチームで届きます</b></div><div className="keep-d">予測 {nf(F.total)} は {rn[reachIdx]} の {nf(R.isl.th[reachIdx])} をこえています。</div></div> : <>
         <div className="reach-need">あと <b>{nf(needWeek)}</b><small>／週（1日 {nf(needWeek / 7)}）</small></div>
         {actRows.length ? <ol className="next-steps">
-          {actRows.map(({ a, enough, done }, i) => <li key={i} className={done ? 'dim' : ''}><b>{a.text}</b><span>+{nf(a.week)}/週</span><em>{enough ? 'ここで届く' : ''}</em><small className="muted">{a.sub}</small></li>)}
+          {actRows.map(({ a, enough, done }, i) => <li key={i} className={done ? 'dim' : ''}><b>{done && <span className="done-tag">済み</span>}{a.text}</b><span>+{nf(a.week)}/週</span><em>{enough ? 'ここで届く' : ''}</em><small className="muted">{a.sub}</small></li>)}
         </ol> : <p className="muted">入れ替えやレベル上げで伸ばせる個体が見つかりませんでした。手持ちを増やすか、料理を見直してください。</p>}
         <p className="cap">伸びの大きい順。入れ替えは1匹ずつ、料理のエナジーは今のままとした目安です。</p>
       </>}
@@ -516,8 +516,8 @@ export default function Home() {
           {recent.map(r => (
             <div key={r.id} {...act(() => open(r.id))}>
               <span className="rk"><RankBadge rank={r.rank} /></span>
-              <span className="nm">{pn(r.pokemon)}<small>{r.typeLabel || TYPE_SHORT[r.type || ''] || ''}・{r.nature}</small></span>
-              <span className="sc">{scoreOf(r)}点{r.topPct !== '' && r.topPct !== undefined && <small>上位{fmtTop(r.topPct)}</small>}</span>
+              <span className="nm"><RecName r={r} tr={pn} /><small>{r.typeLabel || TYPE_SHORT[r.type || ''] || ''}・{r.nature}</small></span>
+              <span className="sc">{scoreOf(r)}点{r.topPct !== '' && r.topPct !== undefined && <small>{topText(r.topPct)}</small>}</span>
             </div>
           ))}
         </div>
@@ -570,11 +570,17 @@ export default function Home() {
         <Btn small kind={edit ? 'primary' : 'ghost'} onClick={() => setEdit(!edit)}>{t(edit ? '編集を終える' : 'ホームを編集')}</Btn>
         {edit && <Btn small kind="ghost" onClick={() => update('settings', { home: { order: [], hidden: [] } })}>{t('初期の並びにもどす')}</Btn>}
       </div>
-      {!edit && <div className="home-secs" role="tablist" aria-label="ホームの表示">
-        {HOME_SECS.map(s => <button key={s.id} type="button" role="tab" aria-selected={sec === s.id} className={sec === s.id ? 'on' : ''} onClick={() => setSec(s.id)}>{t(s.name)}</button>)}
+      {!edit && <div className="home-secs" role="tablist" aria-label="ホームの表示" onKeyDown={e => {
+        const i = HOME_SECS.findIndex(s => s.id === sec);
+        const j = e.key === 'ArrowRight' ? (i + 1) % HOME_SECS.length : e.key === 'ArrowLeft' ? (i + HOME_SECS.length - 1) % HOME_SECS.length : e.key === 'Home' ? 0 : e.key === 'End' ? HOME_SECS.length - 1 : -1;
+        if (j < 0) return;
+        e.preventDefault(); setSec(HOME_SECS[j].id);
+        (e.currentTarget.querySelectorAll('button')[j] as HTMLButtonElement | undefined)?.focus();
+      }}>
+        {HOME_SECS.map(s => <button type="button" key={s.id} role="tab" id={'tab-' + s.id} aria-selected={sec === s.id} aria-controls="home-panel" tabIndex={sec === s.id ? 0 : -1} className={sec === s.id ? 'on' : ''} onClick={() => setSec(s.id)}>{t(s.name)}</button>)}
       </div>}
       {edit && <Note>↑↓でカードの順番を変え、「隠す」で表示しないようにできます。この端末に保存されます。</Note>}
-      <div className={`home-grid sec-${edit ? 'all' : sec}`}>
+      <div className={`home-grid sec-${edit ? 'all' : sec}`} id="home-panel" role={edit ? undefined : 'tabpanel'} aria-labelledby={edit ? undefined : 'tab-' + sec}>
         {shown.map((k, i) => {
           const title = t(HOME_CARDS.find(c => c[0] === k)![1]);
           const body = cards[k]();
@@ -588,7 +594,7 @@ export default function Home() {
           );
         })}
       </div>
-      <p className="fresh">データ：Neroli's Lab（旧SleepAPI）・{new Date(__BUILD_DATE__).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}に確認・収録{M.pokemon.length}種{synced.lastSync && `・この端末で${new Date(synced.lastSync).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}にも確認`}</p>
+      <p className="fresh">データ：Neroli's Lab（旧SleepAPI）・{new Date(__BUILD_DATE__).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}更新・毎日自動で確認・収録{M.pokemon.length}種{synced.lastSync && `・この端末で${new Date(synced.lastSync).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}にも確認`}</p>
       {party && <div className="confetti" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div>}
       {report && (
         <Modal title="週のふり返り" onClose={() => setReport(null)}>

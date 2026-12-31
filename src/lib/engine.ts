@@ -26,7 +26,7 @@ export const STAT_KEYS: StatKey[] = ['speed', 'ing', 'skill', 'energy', 'exp'];
 export const STAT_LABEL: Record<string, string> = { speed: 'おてつだいスピード', ing: '食材発見率', skill: 'メインスキル発生率', energy: 'げんき回復量', exp: 'EXP獲得量' };
 export const STAT_SHORT: Record<string, string> = { speed: 'おてスピ', ing: '食材', skill: 'スキル', energy: 'げんき', exp: 'EXP' };
 export const RANK_JP: Record<string, string> = { gold: '金', blue: '青', white: '白' };
-export const RANK_COLOR: Record<string, string> = { EX: '#7c3aed', SS: '#c2410c', S: '#d4a017', A: '#d0384b', B: '#1a7fbd', C: '#66737f', D: '#737f8a' };
+export const RANK_COLOR: Record<string, string> = { EX: '#7c3aed', SS: '#c2410c', S: '#d4a017', A: '#d0384b', B: '#1a7fbd', C: '#3f7a72', D: '#737f8a' };
 export const SIDE_SUBS = ['睡眠EXPボーナス', 'げんき回復ボーナス'];
 export const LEVEL_ROWS = [10, 25, 30, 50, 60, 70, 80];
 export const G_MAX = 110;
@@ -599,9 +599,17 @@ export function fmtTop(p: number | string | null | undefined) {
   if (p === '' || p === undefined || p === null) return '';
   return Number(p) < 0.1 ? '0.1%未満' : `${p}%`;
 }
+/** 上位％を、ふつうの人が読み違えない言い方に。半分より下は「下位◯%」と書く（99.2% → 下位0.8%） */
+export function topText(p: number | string | null | undefined) {
+  if (p === '' || p === undefined || p === null || isNaN(Number(p))) return '';
+  const n = Number(p);
+  return n <= 50 ? `上位${fmtTop(n)}` : `下位${Math.max(0.1, Math.round((100 - n) * 10) / 10)}%`;
+}
 export function fmtTime(sec: number) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.round(sec % 60);
   return h ? `${h}時間${m}分${String(s).padStart(2, '0')}秒` : `${m}分${String(s).padStart(2, '0')}秒`;
 }
-export const nf = (x: number) => Math.round(x).toLocaleString();
-export const nf1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString();
+// 数字の区切り（毎回作らずに使い回す）
+const NF = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 1 });
+export const nf = (x: number) => NF.format(Math.round(x));
+export const nf1 = (x: number) => NF.format(Math.round(x * 10) / 10);

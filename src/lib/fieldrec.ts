@@ -19,6 +19,8 @@ export function fieldScores(s: Pick<AppState, 'team' | 'records' | 'cook' | 'set
   const ev = s.settings.event && s.settings.event.on ? s.settings.event : null;
   const W = s.settings.week;
   return M.extra.islands.map((isl, i) => {
+    // EXのフィールドはルールがちがうので、チームでEXを選んでいるときだけ比べる
+    if ((isl as { expert?: boolean }).expert && i !== s.team.field) return null;
     const berries = isl.berries.length ? isl.berries : s.team.berries || [];
     const R = XT.teamResult(members, { field: i, berries, mode: s.team.mode, event: ev });
     const F = XT.weekForecast(R, { cat: W.cat, great: W.great, useStock: W.stock, stock: s.cook.stock, cap: cookCap(s.cook), lv: s.cook.lv, event: ev });
@@ -28,7 +30,7 @@ export function fieldScores(s: Pick<AppState, 'team' | 'records' | 'cook' | 'set
     const newMons = [...met].filter(n => !owns(s.records, n));
     const note = !isl.berries.length && !(s.team.berries || []).length ? '好きなきのみが週ごとに変わるので、チームのページで今週のきのみを選ぶと正確になります' : '';
     return { i, name: isl.name, total: F ? F.total : 0, idx: F ? F.idx : 0, rank: F ? M.extra.rankNames[F.idx] || '' : '', fav, newMons, note };
-  }).filter(x => x.total > 0);
+  }).filter((x): x is FieldScore => !!x && x.total > 0);
 }
 
 /** 一番のおすすめと理由 */
